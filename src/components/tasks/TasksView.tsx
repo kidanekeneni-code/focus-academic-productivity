@@ -1,621 +1,562 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  CheckSquare,
   Plus,
-  Search,
-  Filter,
-  Clock,
-  Sparkles,
-  Calendar,
-  CheckCircle2,
-  Circle,
-  Tag,
-  Edit2,
+  Check,
+  Pencil,
   Trash2,
-  ChevronDown,
-  ChevronUp,
+  X,
+  Clock,
+  Calendar,
+  Undo2,
 } from 'lucide-react';
-import { Course, Priority, Subtask, Task, TaskStatus } from '../../types/index.ts';
-import { calculateSuggestedPriority } from '../../utils/rules.ts';
+import { Course, Task, TaskStatus } from '../../types/index.ts';
+import { addDaysIso, formatFriendlyDate, getLocalTodayIso } from '../../utils/rules.ts';
 
 interface TasksViewProps {
   tasks: Task[];
   courses: Course[];
+  openAddSignal: number;
   onSaveTask: (task: Task) => void;
   onDeleteTask: (taskId: string) => void;
+  onToggleTask: (taskId: string) => void;
+  onUpdateTaskStatus: (taskId: string, status: TaskStatus) => void;
+  onRestoreTask: (task: Task) => void;
 }
+
+type TaskFilter = 'all' | 'todo' | 'in_progress' | 'completed';
+const DURATION_CHIPS = [15, 25, 45, 60] as const;
 
 export const TasksView: React.FC<TasksViewProps> = ({
   tasks,
   courses,
+  openAddSignal,
   onSaveTask,
   onDeleteTask,
+  onToggleTask,
+  onUpdateTaskStatus,
+  onRestoreTask,
 }) => {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | TaskStatus>('all');
-  const [courseFilter, setCourseFilter] = useState<string>('all');
-  const [priorityFilter, setPriorityFilter] = useState<string>('all');
+  const todayIso = getLocalTodayIso();
+  const activeCourses = courses.filter((c) => !c.archived);
 
-  // Expanded task ID for subtasks
-  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
-
-  // Modal State
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [filter, setFilter] = useState<TaskFilter>('all');
+  const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletedUndo, setDeletedUndo] = useState<Task | null>(null);
 
-  // Form Fields
-  const [formTitle, setFormTitle] = useState('');
-  const [formDesc, setFormDesc] = useState('');
-  const [formCourseId, setFormCourseId] = useState(courses[0]?.id || '');
-  const [formDueDate, setFormDueDate] = useState('2026-10-28');
-  const [formPriority, setFormPriority] = useState<Priority>('medium');
-  const [formEstimated, setFormEstimated] = useState(60);
-  const [formTags, setFormTags] = useState('');
-  const [formSubtasks, setFormSubtasks] = useState<Subtask[]>([]);
-  const [newSubtaskText, setNewSubtaskText] = useState('');
+  // Simple 4-field form state (all valid defaults)
+  const [title, setTitle] = useState('');
+  const [courseId, setCourseId] = useState(activeCourses[0]?.id || courses[0]?.id || 'course_math');
+  const [dueDate, setDueDate] = useState(todayIso);
+  const [estimatedMinutes, setEstimatedMinutes] = useState<number>(25);
+  const [status, setStatus] = useState<TaskStatus>('todo');
+  const [formError, setFormError] = useState('');
 
-  // Priority suggestion banner state
-  const [suggestionExplanation, setSuggestionExplanation] = useState<string | null>(null);
-
-  const todayIso = new Date().toISOString().split('T')[0];
-
-  const filteredTasks = tasks.filter((t) => {
-    if (statusFilter !== 'all' && t.status !== statusFilter) return false;
-    if (courseFilter !== 'all' && t.courseId !== courseFilter) return false;
-    if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchTitle = t.title.toLowerCase().includes(q);
-      const matchDesc = t.description.toLowerCase().includes(q);
-      const matchTags = t.tags.some((tag) => tag.toLowerCase().includes(q));
-      if (!matchTitle && !matchDesc && !matchTags) return false;
-    }
-    return true;
-  });
-
-  const openCreateModal = () => {
+  const openAddModal = () => {
     setEditingTask(null);
-    setFormTitle('');
-    setFormDesc('');
-    setFormCourseId(courses[0]?.id || '');
-    setFormDueDate('2026-10-28');
-    setFormPriority('medium');
-    setFormEstimated(60);
-    setFormTags('Homework');
-    setFormSubtasks([]);
-    setSuggestionExplanation(null);
-    setIsModalOpen(true);
+    setTitle('');
+    setCourseId(activeCourses[0]?.id || courses[0]?.id || 'course_math');
+    setDueDate(todayIso);
+    setEstimatedMinutes(25);
+    setStatus('todo');
+    setFormError('');
+    setModalOpen(true);
   };
 
   const openEditModal = (task: Task) => {
     setEditingTask(task);
-    setFormTitle(task.title);
-    setFormDesc(task.description);
-    setFormCourseId(task.courseId);
-    setFormDueDate(task.dueDate);
-    setFormPriority(task.priority);
-    setFormEstimated(task.estimatedMinutes);
-    setFormTags(task.tags.join(', '));
-    setFormSubtasks([...(task.subtasks || [])]);
-    setSuggestionExplanation(null);
-    setIsModalOpen(true);
+    setTitle(task.title);
+    setCourseId(task.courseId);
+    setDueDate(task.dueDate || todayIso);
+    setEstimatedMinutes(DURATION_CHIPS.includes(task.estimatedMinutes as 15 | 25 | 45 | 60) ? task.estimatedMinutes : 25);
+    setStatus(task.status);
+    setFormError('');
+    setModalOpen(true);
   };
 
-  const handleAddSubtask = () => {
-    if (!newSubtaskText.trim()) return;
-    setFormSubtasks([
-      ...formSubtasks,
-      { id: `st-${Date.now()}`, title: newSubtaskText.trim(), completed: false },
-    ]);
-    setNewSubtaskText('');
-  };
+  useEffect(() => {
+    if (openAddSignal > 0) {
+      openAddModal();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openAddSignal]);
 
-  const handleRemoveSubtask = (id: string) => {
-    setFormSubtasks(formSubtasks.filter((s) => s.id !== id));
-  };
+  const filteredTasks = useMemo(() => {
+    const list =
+      filter === 'all' ? tasks : tasks.filter((t) => t.status === filter);
+    const order: Record<TaskStatus, number> = { in_progress: 0, todo: 1, completed: 2 };
+    return [...list].sort((a, b) => {
+      if (order[a.status] !== order[b.status]) return order[a.status] - order[b.status];
+      return a.dueDate.localeCompare(b.dueDate);
+    });
+  }, [filter, tasks]);
 
-  const handleApplySmartPriority = () => {
-    const res = calculateSuggestedPriority(
-      { dueDate: formDueDate, estimatedMinutes: formEstimated, subtasks: formSubtasks },
-      todayIso
-    );
-    setFormPriority(res.priority);
-    setSuggestionExplanation(`Algorithm recommendation: ${res.priority.toUpperCase()} (${res.reason})`);
-  };
+  const counts = useMemo(
+    () => ({
+      all: tasks.length,
+      todo: tasks.filter((t) => t.status === 'todo').length,
+      in_progress: tasks.filter((t) => t.status === 'in_progress').length,
+      completed: tasks.filter((t) => t.status === 'completed').length,
+    }),
+    [tasks]
+  );
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formTitle.trim() || !formCourseId) return;
+    const cleaned = title.trim();
+    if (!cleaned) {
+      setFormError('Please type what you need to do.');
+      return;
+    }
 
-    const parsedTags = formTags
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean);
+    const nextTask: Task = editingTask
+      ? {
+          ...editingTask,
+          title: cleaned,
+          courseId,
+          dueDate: dueDate || todayIso,
+          estimatedMinutes,
+          status,
+          completedAt: status === 'completed' ? editingTask.completedAt || new Date().toISOString() : undefined,
+        }
+      : {
+          id: `task_${Date.now()}`,
+          title: cleaned,
+          description: '',
+          courseId,
+          dueDate: dueDate || todayIso,
+          priority: dueDate <= todayIso ? 'high' : 'medium',
+          status,
+          estimatedMinutes,
+          actualSeconds: 0,
+          subtasks: [],
+          tags: [],
+          createdAt: todayIso,
+          completedAt: status === 'completed' ? new Date().toISOString() : undefined,
+        };
 
-    const taskToSave: Task = {
-      id: editingTask ? editingTask.id : `t-${Date.now()}`,
-      title: formTitle.trim(),
-      description: formDesc.trim(),
-      courseId: formCourseId,
-      dueDate: formDueDate,
-      priority: formPriority,
-      status: editingTask ? editingTask.status : 'todo',
-      estimatedMinutes: Number(formEstimated),
-      actualSeconds: editingTask ? editingTask.actualSeconds : 0,
-      subtasks: formSubtasks,
-      tags: parsedTags,
-      createdAt: editingTask ? editingTask.createdAt : new Date().toISOString(),
-      completedAt: editingTask?.completedAt,
-    };
-
-    onSaveTask(taskToSave);
-    setIsModalOpen(false);
+    onSaveTask(nextTask);
+    setModalOpen(false);
   };
 
-  const handleToggleSubtask = (task: Task, subtaskId: string) => {
-    const updatedSubtasks = task.subtasks.map((s) =>
-      s.id === subtaskId ? { ...s, completed: !s.completed } : s
-    );
-    const allCompleted = updatedSubtasks.length > 0 && updatedSubtasks.every((s) => s.completed);
-
-    const updatedTask: Task = {
-      ...task,
-      subtasks: updatedSubtasks,
-      status: allCompleted ? 'completed' : task.status === 'completed' ? 'in_progress' : task.status,
-      completedAt: allCompleted ? new Date().toISOString() : undefined,
-    };
-    onSaveTask(updatedTask);
+  const handleConfirmDelete = (task: Task) => {
+    setDeletedUndo(task);
+    setConfirmDeleteId(null);
+    onDeleteTask(task.id);
   };
 
-  const handleToggleTaskStatus = (task: Task) => {
-    const newStatus: TaskStatus = task.status === 'completed' ? 'todo' : 'completed';
-    const updatedTask: Task = {
-      ...task,
-      status: newStatus,
-      completedAt: newStatus === 'completed' ? new Date().toISOString() : undefined,
-      subtasks: task.subtasks.map((s) => ({
-        ...s,
-        completed: newStatus === 'completed',
-      })),
-    };
-    onSaveTask(updatedTask);
-  };
-
-  const priorityColors = {
-    low: 'text-[#8E9CB7] border-[#566680]/40 bg-[#566680]/10',
-    medium: 'text-[#B4C0D5] border-[#8E9CB7]/40 bg-[#8E9CB7]/10',
-    high: 'text-amber-300 border-amber-400/40 bg-amber-400/10',
-    urgent: 'text-red-300 border-red-400/40 bg-red-400/10',
+  const handleUndoDelete = () => {
+    if (!deletedUndo) return;
+    onRestoreTask(deletedUndo);
+    setDeletedUndo(null);
   };
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-4 py-4 md:py-6 space-y-5">
+    <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#18222A] border border-[#253340] rounded-2xl p-4 md:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <CheckSquare className="w-4 h-4 text-[#8E9CB7]" />
-            <h1 className="text-xl md:text-2xl font-bold text-[#DAE1EE]">Academic Tasks</h1>
-          </div>
-          <p className="text-xs text-[#B4C0D5]">
-            Track assignments, subtasks, estimated workload, and algorithmic priority scoring.
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[var(--text-primary)]">Tasks</h1>
+          <p className="text-sm text-[var(--text-secondary)]">
+            {counts.completed} of {counts.all} completed · tap any circle to tick off
           </p>
         </div>
 
         <button
           type="button"
-          onClick={openCreateModal}
-          className="px-4 py-2.5 rounded-xl bg-[#8E9CB7] hover:bg-[#B4C0D5] text-[#10161A] font-bold text-xs shadow-md transition-transform active:scale-95 flex items-center gap-1.5 self-start md:self-auto"
+          onClick={openAddModal}
+          className="btn-blue min-h-[48px] px-5 py-2.5 inline-flex items-center gap-2 text-sm cursor-pointer"
         >
-          <Plus className="w-4 h-4" /> Add Task
+          <Plus className="w-5 h-5" aria-hidden="true" />
+          <span>Add Task</span>
         </button>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-[#18222A]/80 border border-[#253340] rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-        {/* Search */}
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[#566680]" />
-          <input
-            type="text"
-            placeholder="Search tasks, descriptions, or tags..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-[#10161A] border border-[#253340] rounded-lg pl-9 pr-3 py-1.5 text-xs text-[#DAE1EE] focus:outline-none focus:border-[#8E9CB7]"
-          />
+      {/* Undo Toast */}
+      {deletedUndo && (
+        <div
+          role="status"
+          className="glass-card px-4 py-3 border-[#FF8A3D]/40 flex items-center justify-between gap-3 text-sm"
+        >
+          <span className="text-[var(--text-primary)] truncate">
+            Deleted <strong>{deletedUndo.title}</strong>
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleUndoDelete}
+              className="btn-blue px-3 py-1.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Undo
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeletedUndo(null)}
+              aria-label="Dismiss undo notice"
+              className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
+      )}
 
-        {/* Filters */}
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Filter by Status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | TaskStatus)}
-            className="bg-[#10161A] border border-[#253340] text-[#DAE1EE] rounded-lg px-2.5 py-1.5 focus:outline-none"
-          >
-            <option value="all">All Statuses</option>
-            <option value="todo">To Do</option>
-            <option value="in_progress">In Progress</option>
-            <option value="completed">Completed</option>
-          </select>
-
-          <select
-            aria-label="Filter by Course"
-            value={courseFilter}
-            onChange={(e) => setCourseFilter(e.target.value)}
-            className="bg-[#10161A] border border-[#253340] text-[#DAE1EE] rounded-lg px-2.5 py-1.5 focus:outline-none"
-          >
-            <option value="all">All Courses</option>
-            {courses.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.code || c.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter by Priority"
-            value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value)}
-            className="bg-[#10161A] border border-[#253340] text-[#DAE1EE] rounded-lg px-2.5 py-1.5 focus:outline-none"
-          >
-            <option value="all">All Priorities</option>
-            <option value="urgent">Urgent</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
-        </div>
+      {/* Simple Filter Bar */}
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter tasks">
+        {(
+          [
+            { id: 'all', label: `All (${counts.all})` },
+            { id: 'todo', label: `Pending (${counts.todo})` },
+            { id: 'in_progress', label: `In Progress (${counts.in_progress})` },
+            { id: 'completed', label: `Completed (${counts.completed})` },
+          ] as const
+        ).map((tab) => {
+          const active = filter === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setFilter(tab.id)}
+              className={`min-h-[42px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer border ${
+                active
+                  ? 'bg-[#3B82F6]/25 border-[#60A5FA]/60 text-[var(--text-primary)] shadow-[0_0_16px_rgba(46,124,246,0.28)]'
+                  : 'glass-tile text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Task List */}
-      <div className="space-y-3">
+      {/* Task Cards List */}
+      <div className="space-y-2.5">
         {filteredTasks.length === 0 ? (
-          <div className="bg-[#18222A] border border-[#253340] rounded-2xl p-8 text-center">
-            <CheckSquare className="w-10 h-10 text-[#566680] mx-auto mb-2" />
-            <h3 className="text-sm font-bold text-[#DAE1EE]">No Tasks Matching Filters</h3>
-            <p className="text-xs text-[#566680] mt-1 mb-4">
-              Create a new task or adjust your search queries.
+          <div className="glass-card p-8 text-center space-y-3">
+            <p className="text-base font-bold text-[var(--text-primary)]">No tasks in this view</p>
+            <p className="text-sm text-[var(--text-secondary)]">
+              Add a task with a subject and study time to keep your day organized.
             </p>
             <button
               type="button"
-              onClick={openCreateModal}
-              className="px-4 py-2 bg-[#8E9CB7] hover:bg-[#B4C0D5] text-[#10161A] font-bold text-xs rounded-xl"
+              onClick={openAddModal}
+              className="btn-blue min-h-[46px] px-5 py-2.5 inline-flex items-center gap-2 text-sm cursor-pointer"
             >
-              Create Task
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              Add your first task
             </button>
           </div>
         ) : (
           filteredTasks.map((task) => {
             const course = courses.find((c) => c.id === task.courseId);
-            const isCompleted = task.status === 'completed';
-            const isOverdue = task.dueDate < todayIso && !isCompleted;
-            const completedSubtasksCount = task.subtasks?.filter((s) => s.completed).length || 0;
-            const totalSubtasksCount = task.subtasks?.length || 0;
-            const isExpanded = expandedTaskId === task.id;
+            const isDone = task.status === 'completed';
+            const isProg = task.status === 'in_progress';
+            const confirming = confirmDeleteId === task.id;
 
             return (
-              <div
+              <article
                 key={task.id}
-                className={`bg-[#18222A] border rounded-2xl p-4 transition-all ${
-                  isCompleted
-                    ? 'border-[#253340]/50 opacity-70'
-                    : isOverdue
-                    ? 'border-red-500/40'
-                    : 'border-[#253340] hover:border-[#384A5C]'
-                }`}
+                className="glass-card glass-card-hover p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 flex-1">
-                    {/* Checkbox */}
-                    <button
-                      type="button"
-                      aria-label={isCompleted ? 'Mark Task Incomplete' : 'Mark Task Complete'}
-                      onClick={() => handleToggleTaskStatus(task)}
-                      className="mt-0.5 text-[#566680] hover:text-[#8E9CB7] transition-colors"
+                <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => onToggleTask(task.id)}
+                    aria-label={isDone ? `Mark "${task.title}" pending` : `Complete "${task.title}"`}
+                    className={`mt-0.5 w-7 h-7 rounded-full flex items-center justify-center shrink-0 border transition-all cursor-pointer ${
+                      isDone
+                        ? 'bg-gradient-to-br from-[#3B82F6] to-[#2563EB] border-[#93C5FD]/50 text-white shadow-[0_0_14px_rgba(46,124,246,0.55)]'
+                        : isProg
+                        ? 'border-[#F59E0B] bg-[#F59E0B]/15 text-[#F59E0B]'
+                        : 'border-[var(--text-muted)]/70 hover:border-[#60A5FA]'
+                    }`}
+                  >
+                    {isDone && <Check className="w-4 h-4 stroke-[3]" aria-hidden="true" />}
+                  </button>
+
+                  <div className="min-w-0 flex-1">
+                    <h3
+                      className={`text-base font-bold break-words ${
+                        isDone
+                          ? 'line-through text-[var(--text-secondary)] opacity-75'
+                          : 'text-[var(--text-primary)]'
+                      }`}
                     >
-                      {isCompleted ? (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-400 fill-emerald-950" />
-                      ) : (
-                        <Circle className="w-5 h-5" />
-                      )}
-                    </button>
+                      {task.title}
+                    </h3>
 
-                    <div className="flex-1">
-                      <div className="flex flex-wrap items-center gap-2 mb-1">
-                        <span
-                          className="px-2 py-0.5 rounded text-[10px] font-bold"
-                          style={{
-                            backgroundColor: `${course?.color || '#8E9CB7'}20`,
-                            color: course?.color || '#DAE1EE',
-                          }}
-                        >
-                          {course?.code || course?.name}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-1.5 text-xs text-[var(--text-secondary)]">
+                      {course && (
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full"
+                            style={{ backgroundColor: course.color }}
+                            aria-hidden="true"
+                          />
+                          {course.name}
                         </span>
-
-                        <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-semibold border ${priorityColors[task.priority]}`}>
-                          {task.priority}
-                        </span>
-
-                        <span className={`text-xs flex items-center gap-1 ${isOverdue ? 'text-red-400 font-bold' : 'text-[#566680]'}`}>
-                          <Calendar className="w-3 h-3" /> Due: {task.dueDate} {isOverdue && '(Overdue)'}
-                        </span>
-
-                        <span className="text-xs text-[#566680] flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-[#8E9CB7]" /> {task.estimatedMinutes}m est.
-                        </span>
-                      </div>
-
-                      <h3 className={`text-sm font-bold text-[#DAE1EE] ${isCompleted ? 'line-through text-[#566680]' : ''}`}>
-                        {task.title}
-                      </h3>
-
-                      {task.description && (
-                        <p className="text-xs text-[#B4C0D5] mt-1 leading-relaxed">
-                          {task.description}
-                        </p>
                       )}
-
-                      {/* Tags */}
-                      {task.tags && task.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 mt-2">
-                          {task.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="px-2 py-0.5 rounded-md bg-[#10161A] text-[10px] text-[#566680] flex items-center gap-1"
-                            >
-                              <Tag className="w-2.5 h-2.5" />
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Subtasks Summary Bar */}
-                      {totalSubtasksCount > 0 && (
-                        <div className="mt-3 pt-2 border-t border-[#253340]/50">
-                          <button
-                            type="button"
-                            onClick={() => setExpandedTaskId(isExpanded ? null : task.id)}
-                            className="flex items-center gap-2 text-xs text-[#8E9CB7] hover:text-[#DAE1EE]"
-                          >
-                            <span>
-                              Subtasks ({completedSubtasksCount}/{totalSubtasksCount})
-                            </span>
-                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                          </button>
-
-                          {isExpanded && (
-                            <div className="mt-2 space-y-1.5 pl-2">
-                              {task.subtasks.map((st) => (
-                                <label
-                                  key={st.id}
-                                  className="flex items-center gap-2 text-xs text-[#B4C0D5] cursor-pointer"
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={st.completed}
-                                    onChange={() => handleToggleSubtask(task, st.id)}
-                                    className="accent-[#8E9CB7] rounded"
-                                  />
-                                  <span className={st.completed ? 'line-through text-[#566680]' : ''}>
-                                    {st.title}
-                                  </span>
-                                </label>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5 text-[#60A5FA]" aria-hidden="true" />
+                        {formatFriendlyDate(task.dueDate, todayIso)}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono-num">
+                        <Clock className="w-3.5 h-3.5 text-[#FF8A3D]" aria-hidden="true" />
+                        {task.estimatedMinutes}m
+                      </span>
                     </div>
                   </div>
-
-                  {/* Actions */}
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      aria-label="Edit Task"
-                      onClick={() => openEditModal(task)}
-                      className="p-1.5 rounded-lg bg-[#10161A] hover:bg-[#23323E] text-[#B4C0D5] hover:text-[#DAE1EE]"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Delete Task"
-                      onClick={() => onDeleteTask(task.id)}
-                      className="p-1.5 rounded-lg bg-[#10161A] hover:bg-red-950/40 text-[#566680] hover:text-red-400"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
                 </div>
-              </div>
+
+                {/* Right Status + Edit/Delete */}
+                <div className="flex items-center justify-end gap-2 shrink-0 pl-10 sm:pl-0">
+                  <select
+                    aria-label={`Status for ${task.title}`}
+                    value={task.status}
+                    onChange={(e) => onUpdateTaskStatus(task.id, e.target.value as TaskStatus)}
+                    className={`min-h-[38px] px-2.5 py-1 rounded-xl text-xs font-bold glass-input cursor-pointer ${
+                      isDone
+                        ? 'text-[var(--text-secondary)]'
+                        : isProg
+                        ? 'text-[#F59E0B] border-[#F59E0B]/40'
+                        : 'text-[#FF8A3D] border-[#FF8A3D]/35'
+                    }`}
+                  >
+                    <option value="todo" className="bg-[#0B1626] text-white">Pending</option>
+                    <option value="in_progress" className="bg-[#0B1626] text-white">In Progress</option>
+                    <option value="completed" className="bg-[#0B1626] text-white">Completed</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(task)}
+                    aria-label={`Edit "${task.title}"`}
+                    className="min-w-[40px] min-h-[40px] rounded-xl glass-tile flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4" aria-hidden="true" />
+                  </button>
+
+                  {confirming ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmDelete(task)}
+                        className="btn-danger min-h-[40px] px-3 text-xs cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="btn-glass min-h-[40px] px-2.5 text-xs cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(task.id)}
+                      aria-label={`Delete "${task.title}"`}
+                      className="min-w-[40px] min-h-[40px] rounded-xl glass-tile flex items-center justify-center text-[var(--text-secondary)] hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </article>
             );
           })
         )}
       </div>
 
-      {/* Add / Edit Task Modal */}
-      {isModalOpen && (
+      {/* Add / Edit Task Modal (4 simple fields, default Today, 15/25/45/60 chips — always valid) */}
+      {modalOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="task-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#10161A]/85 backdrop-blur-sm overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
         >
-          <div className="w-full max-w-lg bg-[#18222A] border border-[#253340] rounded-2xl p-6 shadow-2xl my-8">
-            <h2 id="task-modal-title" className="text-lg font-bold text-[#DAE1EE] mb-4">
-              {editingTask ? 'Edit Task' : 'Create Academic Task'}
-            </h2>
+          <div className="w-full max-w-md glass-card p-6 space-y-5 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h2 id="task-modal-title" className="text-xl font-extrabold text-[var(--text-primary)]">
+                {editingTask ? 'Edit Task' : 'New Task'}
+              </h2>
+              <button
+                type="button"
+                aria-label="Close task dialog"
+                onClick={() => setModalOpen(false)}
+                className="w-10 h-10 rounded-xl glass-tile flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
 
-            <form onSubmit={handleSave} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {/* 1. What? */}
               <div>
-                <label className="block text-xs font-semibold text-[#B4C0D5] mb-1">Task Title</label>
+                <label
+                  htmlFor="task-title-input"
+                  className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5"
+                >
+                  What do you need to do?
+                </label>
                 <input
+                  id="task-title-input"
                   type="text"
-                  required
-                  placeholder="e.g. Problem Set 4: Dynamic Programming"
-                  value={formTitle}
-                  onChange={(e) => setFormTitle(e.target.value)}
-                  className="w-full bg-[#10161A] border border-[#253340] rounded-xl px-3 py-2 text-sm text-[#DAE1EE] focus:outline-none focus:border-[#8E9CB7]"
+                  autoFocus
+                  value={title}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setFormError('');
+                  }}
+                  placeholder="e.g. Finish calculus practice set"
+                  className="w-full min-h-[48px] px-3.5 py-2.5 glass-input text-sm"
                 />
+                {formError && <p className="text-xs font-semibold text-rose-400 mt-1.5">{formError}</p>}
               </div>
 
+              {/* 2. Subject */}
               <div>
-                <label className="block text-xs font-semibold text-[#B4C0D5] mb-1">Description / Notes</label>
-                <textarea
-                  rows={2}
-                  placeholder="Specific requirements, problem numbers, or reference equations..."
-                  value={formDesc}
-                  onChange={(e) => setFormDesc(e.target.value)}
-                  className="w-full bg-[#10161A] border border-[#253340] rounded-xl px-3 py-2 text-xs text-[#DAE1EE] focus:outline-none focus:border-[#8E9CB7] resize-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#B4C0D5] mb-1">Course</label>
-                  <select
-                    value={formCourseId}
-                    onChange={(e) => setFormCourseId(e.target.value)}
-                    className="w-full bg-[#10161A] border border-[#253340] rounded-xl px-3 py-2 text-sm text-[#DAE1EE] focus:outline-none"
-                  >
-                    {courses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.code || c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#B4C0D5] mb-1">Due Date</label>
-                  <input
-                    type="date"
-                    required
-                    value={formDueDate}
-                    onChange={(e) => setFormDueDate(e.target.value)}
-                    className="w-full bg-[#10161A] border border-[#253340] rounded-xl px-3 py-2 text-sm text-[#DAE1EE] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-semibold text-[#B4C0D5]">Priority</label>
-                    <button
-                      type="button"
-                      onClick={handleApplySmartPriority}
-                      className="text-[10px] text-[#8E9CB7] hover:text-[#DAE1EE] flex items-center gap-1"
-                    >
-                      <Sparkles className="w-2.5 h-2.5" /> Suggest
-                    </button>
-                  </div>
-                  <select
-                    value={formPriority}
-                    onChange={(e) => setFormPriority(e.target.value as Priority)}
-                    className="w-full bg-[#10161A] border border-[#253340] rounded-xl px-3 py-2 text-sm text-[#DAE1EE] focus:outline-none"
-                  >
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                    <option value="urgent">Urgent</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#B4C0D5] mb-1">Estimated Work (m)</label>
-                  <input
-                    type="number"
-                    min={10}
-                    max={600}
-                    step={15}
-                    value={formEstimated}
-                    onChange={(e) => setFormEstimated(Number(e.target.value))}
-                    className="w-full bg-[#10161A] border border-[#253340] rounded-xl px-3 py-2 text-sm text-[#DAE1EE] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {suggestionExplanation && (
-                <div className="bg-[#10161A] border border-[#8E9CB7]/30 rounded-xl p-2.5 text-xs text-[#8E9CB7]">
-                  {suggestionExplanation}
-                </div>
-              )}
-
-              {/* Subtasks Builder */}
-              <div>
-                <label className="block text-xs font-semibold text-[#B4C0D5] mb-1">Subtasks</label>
-                <div className="flex items-center gap-2 mb-2">
-                  <input
-                    type="text"
-                    placeholder="Add a step (e.g. Derive state equations)..."
-                    value={newSubtaskText}
-                    onChange={(e) => setNewSubtaskText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddSubtask();
-                      }
-                    }}
-                    className="flex-1 bg-[#10161A] border border-[#253340] rounded-xl px-3 py-1.5 text-xs text-[#DAE1EE] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddSubtask}
-                    className="px-3 py-1.5 rounded-xl bg-[#566680] hover:bg-[#8E9CB7] text-xs font-semibold text-[#DAE1EE]"
-                  >
-                    Add
-                  </button>
-                </div>
-
-                {formSubtasks.length > 0 && (
-                  <div className="space-y-1 max-h-32 overflow-y-auto">
-                    {formSubtasks.map((st) => (
-                      <div
-                        key={st.id}
-                        className="flex items-center justify-between bg-[#10161A] border border-[#253340] rounded-lg px-2.5 py-1 text-xs text-[#B4C0D5]"
+                <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                  Subject
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {activeCourses.map((c) => {
+                    const active = courseId === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setCourseId(c.id)}
+                        className={`min-h-[42px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer border ${
+                          active
+                            ? 'bg-[#3B82F6]/25 border-[#60A5FA] text-[var(--text-primary)]'
+                            : 'glass-tile text-[var(--text-secondary)]'
+                        }`}
                       >
-                        <span>{st.title}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveSubtask(st.id)}
-                          className="text-[#566680] hover:text-red-400"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                        <span
+                          className="w-2.5 h-2.5 rounded-full"
+                          style={{ backgroundColor: c.color }}
+                          aria-hidden="true"
+                        />
+                        {c.name}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
+              {/* 3. When (defaults to TODAY) */}
               <div>
-                <label className="block text-xs font-semibold text-[#B4C0D5] mb-1">Tags (comma separated)</label>
+                <label
+                  htmlFor="task-due-input"
+                  className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5"
+                >
+                  When
+                </label>
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {[
+                    { label: 'Today', iso: todayIso },
+                    { label: 'Tomorrow', iso: addDaysIso(todayIso, 1) },
+                    { label: '+3 Days', iso: addDaysIso(todayIso, 3) },
+                  ].map((quick) => (
+                    <button
+                      key={quick.label}
+                      type="button"
+                      onClick={() => setDueDate(quick.iso)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border ${
+                        dueDate === quick.iso
+                          ? 'bg-[#3B82F6]/25 border-[#60A5FA] text-[var(--text-primary)]'
+                          : 'glass-tile text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {quick.label}
+                    </button>
+                  ))}
+                </div>
                 <input
-                  type="text"
-                  placeholder="Homework, Midterm, Coding"
-                  value={formTags}
-                  onChange={(e) => setFormTags(e.target.value)}
-                  className="w-full bg-[#10161A] border border-[#253340] rounded-xl px-3 py-2 text-xs text-[#DAE1EE] focus:outline-none"
+                  id="task-due-input"
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  className="w-full min-h-[46px] px-3.5 py-2 glass-input text-sm"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-2">
+              {/* 4. How long? (15 / 25 / 45 / 60 — all valid chips) */}
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                  How long?
+                </p>
+                <div className="grid grid-cols-4 gap-2">
+                  {DURATION_CHIPS.map((mins) => {
+                    const active = estimatedMinutes === mins;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => setEstimatedMinutes(mins)}
+                        className={`min-h-[46px] rounded-xl font-bold font-mono-num text-sm cursor-pointer border ${
+                          active
+                            ? 'bg-[#FF8A3D]/25 border-[#FF8A3D] text-[#FFB47A]'
+                            : 'glass-tile text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {mins}m
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Optional Status */}
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                  Status
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'todo', label: 'Pending' },
+                      { id: 'in_progress', label: 'In Progress' },
+                      { id: 'completed', label: 'Completed' },
+                    ] as const
+                  ).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setStatus(st.id)}
+                      className={`min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer border ${
+                        status === st.id
+                          ? 'bg-[#3B82F6]/25 border-[#60A5FA] text-[var(--text-primary)]'
+                          : 'glass-tile text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-xs text-[#566680] hover:text-[#DAE1EE]"
+                  onClick={() => setModalOpen(false)}
+                  className="btn-glass min-h-[46px] px-4 py-2 text-sm cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#8E9CB7] hover:bg-[#B4C0D5] text-[#10161A] font-bold text-xs"
+                  className="btn-blue min-h-[46px] px-6 py-2 text-sm cursor-pointer"
                 >
-                  {editingTask ? 'Update Task' : 'Save Task'}
+                  {editingTask ? 'Save Changes' : 'Save Task'}
                 </button>
               </div>
             </form>

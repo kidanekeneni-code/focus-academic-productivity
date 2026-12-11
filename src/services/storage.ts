@@ -1,7 +1,9 @@
 /**
- * Local Persistence Service & Repository Pattern
- * Manages Room-equivalent database operations with localStorage fallback,
- * seed data generation, reactive listener dispatch, and JSON backup/restore.
+ * Safe, versioned localStorage persistence for Focus (v4)
+ * - Dark navy/blue/orange palette by default, personalized for Keneni
+ * - All seed dates are computed relative to TODAY so nothing starts overdue
+ * - Safe JSON parsing never crashes on corrupted data
+ * - Carries over custom user tasks/notes from previous focus_v2/v3 keys if present
  */
 
 import {
@@ -13,906 +15,742 @@ import {
   Exam,
   Flashcard,
   FocusProfile,
-  Achievement,
   UserPreferences,
+  ChatMessage,
 } from '../types/index.ts';
+import { addDaysIso, getLocalTodayIso } from '../utils/rules.ts';
 
-const STORAGE_KEYS = {
-  COURSES: 'focus_app_courses',
-  SEMESTERS: 'focus_app_semesters',
-  SESSIONS: 'focus_app_sessions',
-  TASKS: 'focus_app_tasks',
-  NOTES: 'focus_app_notes',
-  EXAMS: 'focus_app_exams',
-  FLASHCARDS: 'focus_app_flashcards',
-  PROFILES: 'focus_app_profiles',
-  ACHIEVEMENTS: 'focus_app_achievements',
-  PREFERENCES: 'focus_app_preferences',
-  INITIALIZED: 'focus_app_initialized_v2',
+export const STORAGE_VERSION = 'v4';
+
+export const STORAGE_KEYS = {
+  COURSES: 'focus_v4_courses',
+  SEMESTERS: 'focus_v4_semesters',
+  SESSIONS: 'focus_v4_sessions',
+  TASKS: 'focus_v4_tasks',
+  NOTES: 'focus_v4_notes',
+  EXAMS: 'focus_v4_exams',
+  FLASHCARDS: 'focus_v4_flashcards',
+  PROFILES: 'focus_v4_profiles',
+  PREFERENCES: 'focus_v4_preferences',
+  CHAT_MESSAGES: 'focus_v4_chat_messages',
 };
 
-// Seed Data
-const DEFAULT_SEMESTERS: Semester[] = [
-  {
-    id: 'sem-fall-2026',
-    name: 'Fall 2026',
-    startDate: '2026-09-01',
-    endDate: '2026-12-20',
-    isCurrent: true,
-    archived: false,
-  },
-  {
-    id: 'sem-spring-2027',
-    name: 'Spring 2027',
-    startDate: '2027-01-15',
-    endDate: '2027-05-25',
-    isCurrent: false,
-    archived: false,
-  },
+export const SUBJECT_COLORS = [
+  { name: 'Electric Blue', hex: '#3B82F6', text: '#FFFFFF' },
+  { name: 'Warm Orange', hex: '#FF8A3D', text: '#FFFFFF' },
+  { name: 'Cyan Glow', hex: '#22D3EE', text: '#050A14' },
+  { name: 'Violet', hex: '#8B5CF6', text: '#FFFFFF' },
+  { name: 'Emerald', hex: '#10B981', text: '#FFFFFF' },
+  { name: 'Amber Gold', hex: '#F59E0B', text: '#050A14' },
 ];
 
-const DEFAULT_COURSES: Course[] = [
-  {
-    id: 'c-cs301',
-    code: 'CS 301',
-    name: 'Computer Systems Architecture',
-    color: '#8E9CB7', // Periwinkle Blossom
-    icon: 'Cpu',
-    semesterId: 'sem-fall-2026',
-    instructor: 'Dr. Aris Thorne',
-    topics: ['Pipelining & Hazards', 'Cache Memory Hierarchies', 'Virtual Memory', 'RISC-V ISA'],
-    studyGoalHours: 12,
-    archived: false,
-    createdAt: '2026-09-02T08:00:00Z',
-  },
-  {
-    id: 'c-math215',
-    code: 'MATH 215',
-    name: 'Calculus & Linear Algebra',
-    color: '#B4C0D5', // Movie Magic
-    icon: 'Sigma',
-    semesterId: 'sem-fall-2026',
-    instructor: 'Prof. Elena Vance',
-    topics: ['Eigenvalues & Eigenvectors', 'Vector Spaces', 'Multiple Integrals', 'Green\'s Theorem'],
-    studyGoalHours: 15,
-    archived: false,
-    createdAt: '2026-09-02T08:00:00Z',
-  },
-  {
-    id: 'c-psyc240',
-    code: 'PSYC 240',
-    name: 'Cognitive Science & Memory',
-    color: '#566680', // Dana
-    icon: 'Brain',
-    semesterId: 'sem-fall-2026',
-    instructor: 'Dr. Marcus Sterling',
-    topics: ['Working Memory Architecture', 'Long-Term Potentiation', 'Spaced Retrieval Effect', 'Attention Bias'],
-    studyGoalHours: 8,
-    archived: false,
-    createdAt: '2026-09-02T08:00:00Z',
-  },
-  {
-    id: 'c-cs210',
-    code: 'CS 210',
-    name: 'Algorithms & Complexity',
-    color: '#DAE1EE', // Timid Blue
-    icon: 'Network',
-    semesterId: 'sem-fall-2026',
-    instructor: 'Prof. David Krum',
-    topics: ['Dynamic Programming', 'Graph Shortest Paths', 'Divide and Conquer', 'NP-Completeness'],
-    studyGoalHours: 14,
-    archived: false,
-    createdAt: '2026-09-02T08:00:00Z',
-  },
-];
-
-const TODAY_ISO = '2026-10-26';
-
-const DEFAULT_SESSIONS: StudySession[] = [
-  {
-    id: 's-today-1',
-    courseId: 'c-cs301',
-    topicId: 'Pipelining & Hazards',
-    title: 'Pipeline Hazards & Forwarding Practice',
-    date: TODAY_ISO,
-    startTime: '09:00',
-    plannedDurationMinutes: 50,
-    actualDurationSeconds: 3000, // 50m completed
-    priority: 'high',
-    status: 'completed',
-    sessionGoal: 'Derive clock cycles for RAW dependencies with forwarding paths',
-    breakMinutes: 10,
-    focusProfileId: 'fp-deep-work',
-    notes: 'Forwarding resolves EX-to-EX and MEM-to-EX hazards without stalls.',
-    completedAt: '2026-10-26T09:50:00Z',
-  },
-  {
-    id: 's-today-2',
-    courseId: 'c-math215',
-    topicId: 'Eigenvalues & Eigenvectors',
-    title: 'Diagonalization & Spectral Theorem Proofs',
-    date: TODAY_ISO,
-    startTime: '11:00',
-    plannedDurationMinutes: 45,
-    actualDurationSeconds: 2700, // 45m completed
-    priority: 'urgent',
-    status: 'completed',
-    sessionGoal: 'Verify orthogonal eigenvectors for symmetric real matrices',
-    breakMinutes: 10,
-    focusProfileId: 'fp-exam-revision',
-    completedAt: '2026-10-26T11:45:00Z',
-  },
-  {
-    id: 's-today-3',
-    courseId: 'c-cs210',
-    topicId: 'Dynamic Programming',
-    title: 'Knapsack & Interval Scheduling Subproblems',
-    date: TODAY_ISO,
-    startTime: '15:30',
-    plannedDurationMinutes: 45,
-    actualDurationSeconds: 0,
-    priority: 'high',
-    status: 'upcoming',
-    sessionGoal: 'Formulate recurrence equations and bottom-up DP table',
-    breakMinutes: 10,
-    focusProfileId: 'fp-programming',
-  },
-  {
-    id: 's-today-4',
-    courseId: 'c-psyc240',
-    topicId: 'Working Memory Architecture',
-    title: 'Baddeley & Hitch Multicomponent Review',
-    date: TODAY_ISO,
-    startTime: '17:30',
-    plannedDurationMinutes: 30,
-    actualDurationSeconds: 0,
-    priority: 'medium',
-    status: 'upcoming',
-    sessionGoal: 'Phonological loop vs visuospatial sketchpad experiments',
-    breakMinutes: 5,
-    focusProfileId: 'fp-reading',
-  },
-  // Yesterday's sessions for trend data
-  {
-    id: 's-yesterday-1',
-    courseId: 'c-cs301',
-    title: 'Cache Line Placement & Miss Rates',
-    date: '2026-10-25',
-    startTime: '10:00',
-    plannedDurationMinutes: 60,
-    actualDurationSeconds: 3600,
-    priority: 'high',
-    status: 'completed',
-    sessionGoal: 'Compare direct mapped vs 4-way set associative caches',
-    breakMinutes: 10,
-    completedAt: '2026-10-25T11:00:00Z',
-  },
-  {
-    id: 's-yesterday-2',
-    courseId: 'c-cs210',
-    title: 'Dijkstra and A* Graph Search',
-    date: '2026-10-25',
-    startTime: '14:00',
-    plannedDurationMinutes: 45,
-    actualDurationSeconds: 2700,
-    priority: 'medium',
-    status: 'completed',
-    sessionGoal: 'Implement binary min-heap priority queue optimizations',
-    breakMinutes: 5,
-    completedAt: '2026-10-25T14:45:00Z',
-  },
-  {
-    id: 's-past-3',
-    courseId: 'c-math215',
-    title: 'Double Integrals in Polar Coordinates',
-    date: '2026-10-24',
-    startTime: '13:00',
-    plannedDurationMinutes: 60,
-    actualDurationSeconds: 3600,
-    priority: 'high',
-    status: 'completed',
-    sessionGoal: 'Jacobian determinant substitutions',
-    breakMinutes: 10,
-    completedAt: '2026-10-24T14:00:00Z',
-  },
-  {
-    id: 's-past-4',
-    courseId: 'c-psyc240',
-    title: 'Spaced Retrieval Flashcard Drill',
-    date: '2026-10-23',
-    startTime: '16:00',
-    plannedDurationMinutes: 40,
-    actualDurationSeconds: 2400,
-    priority: 'low',
-    status: 'completed',
-    sessionGoal: 'Testing effect vs passive rereading review',
-    breakMinutes: 5,
-    completedAt: '2026-10-23T16:40:00Z',
-  },
-];
-
-const DEFAULT_TASKS: Task[] = [
-  {
-    id: 't-1',
-    title: 'CS 301 Pipelining Problem Set 4',
-    description: 'Calculate CPI, stall cycles, and bypass logic for 5-stage MIPS pipeline with branch prediction.',
-    courseId: 'c-cs301',
-    dueDate: '2026-10-27',
-    priority: 'urgent',
-    status: 'in_progress',
-    estimatedMinutes: 90,
-    actualSeconds: 3000,
-    subtasks: [
-      { id: 'st-1', title: 'Question 1: Data Hazard Forwarding Diagram', completed: true },
-      { id: 'st-2', title: 'Question 2: Branch Penalty with Delayed Branching', completed: true },
-      { id: 'st-3', title: 'Question 3: Structural Hazard in Register File', completed: false },
-      { id: 'st-4', title: 'Question 4: Final CPI calculation & synthesis', completed: false },
-    ],
-    tags: ['Homework', 'Hardware', 'Pipelining'],
-    createdAt: '2026-10-24T10:00:00Z',
-  },
-  {
-    id: 't-2',
-    title: 'Linear Algebra Midterm Prep: Eigenvalues',
-    description: 'Solve characteristic polynomial problems and prove matrix diagonalization criteria.',
-    courseId: 'c-math215',
-    dueDate: '2026-10-29',
-    priority: 'high',
-    status: 'todo',
-    estimatedMinutes: 120,
-    actualSeconds: 0,
-    subtasks: [
-      { id: 'st-21', title: 'Section 5.1 exercises 1-15 odd', completed: false },
-      { id: 'st-22', title: 'Gram-Schmidt orthogonalization process practice', completed: false },
-      { id: 'st-23', title: '2024 Past Midterm Paper review', completed: false },
-    ],
-    tags: ['Exam Prep', 'Midterm', 'Proofs'],
-    createdAt: '2026-10-24T12:00:00Z',
-  },
-  {
-    id: 't-3',
-    title: 'Cognitive Science Essay: Working Memory Limits',
-    description: '1,500-word critique of Cowan vs Miller chunking capacity models.',
-    courseId: 'c-psyc240',
-    dueDate: '2026-11-02',
-    priority: 'medium',
-    status: 'todo',
-    estimatedMinutes: 180,
-    actualSeconds: 0,
-    subtasks: [
-      { id: 'st-31', title: 'Annotate 4 peer-reviewed citations', completed: true },
-      { id: 'st-32', title: 'Draft thesis and argument outline', completed: false },
-      { id: 'st-33', title: 'Write introductory context and methodology', completed: false },
-    ],
-    tags: ['Essay', 'Writing', 'Citations'],
-    createdAt: '2026-10-22T14:00:00Z',
-  },
-  {
-    id: 't-4',
-    title: 'Dynamic Programming Practice: 0/1 Knapsack',
-    description: 'Implement memoized recursive and bottom-up DP solutions with space optimization.',
-    courseId: 'c-cs210',
-    dueDate: '2026-10-26',
-    priority: 'urgent',
-    status: 'todo',
-    estimatedMinutes: 60,
-    actualSeconds: 0,
-    subtasks: [
-      { id: 'st-41', title: 'Write recursive state transitions', completed: false },
-      { id: 'st-42', title: 'Optimize space from O(N*W) to O(W)', completed: false },
-    ],
-    tags: ['Coding', 'Algorithms', 'DP'],
-    createdAt: '2026-10-25T09:00:00Z',
-  },
-  {
-    id: 't-5',
-    title: 'Read Architecture Chapter 6: Memory Hierarchy',
-    description: 'Read pages 340-395 on multilevel cache misses and victim buffers.',
-    courseId: 'c-cs301',
-    dueDate: '2026-10-25',
-    priority: 'high',
-    status: 'completed',
-    estimatedMinutes: 60,
-    actualSeconds: 3600,
-    subtasks: [
-      { id: 'st-51', title: 'Summarize write-through vs write-back policies', completed: true },
-      { id: 'st-52', title: 'Highlight cache miss taxonomy (3 Cs)', completed: true },
-    ],
-    tags: ['Reading', 'Textbook'],
-    createdAt: '2026-10-21T09:00:00Z',
-    completedAt: '2026-10-25T11:00:00Z',
-  },
-];
-
-const DEFAULT_NOTES: Note[] = [
-  {
-    id: 'n-1',
-    title: 'RISC-V 5-Stage Pipeline Hazard Formulas',
-    content: `## Hazard Resolution Principles
-
-1. **RAW (Read After Write)**:
-   - Hazard occurs when instruction depends on result not yet written to register file.
-   - Forwarding paths from EX/MEM and MEM/WB stages reduce stalls from 2 cycles to 0 for ALU-to-ALU ops.
-   - Load-use hazard requires minimum 1 bubble stall even with forwarding.
-
-2. **Branch Penalties**:
-   - Resolved in ID stage: 1 cycle penalty.
-   - Static prediction: assume branch not taken.
-   - Branch target address computation: \`PC + (immediate << 1)\`.`,
-    courseId: 'c-cs301',
-    topic: 'Pipelining & Hazards',
-    tags: ['Pipeline', 'Formulas', 'Architecture'],
-    isPinned: true,
-    folder: 'Summaries',
-    createdAt: '2026-10-26T09:55:00Z',
-    updatedAt: '2026-10-26T09:55:00Z',
-  },
-  {
-    id: 'n-2',
-    title: 'Spectral Theorem & Symmetric Matrices Cheat Sheet',
-    content: `## Spectral Theorem for Real Symmetric Matrices
-
-Every real symmetric matrix $A = A^T$:
-- Has exclusively real eigenvalues $\\lambda_i \\in \\mathbb{R}$.
-- Has mutually orthogonal eigenvectors corresponding to distinct eigenvalues.
-- Can be orthogonally diagonalized: $A = Q \\Lambda Q^T$, where $Q$ is orthogonal ($Q^{-1} = Q^T$) and $\\Lambda$ is diagonal.
-
-Key trick for midterm: Verify that columns of $Q$ have unit Euclidean norm!`,
-    courseId: 'c-math215',
-    topic: 'Eigenvalues & Eigenvectors',
-    tags: ['Midterm', 'Theorems', 'Proofs'],
-    isPinned: true,
-    folder: 'Formulas',
-    createdAt: '2026-10-26T11:50:00Z',
-    updatedAt: '2026-10-26T11:50:00Z',
-  },
-  {
-    id: 'n-3',
-    title: 'Study Inbox: Unsorted Questions for Office Hours',
-    content: `Questions to ask Prof. Thorne on Wednesday:
-- Why do non-inclusive caches perform better for multi-socket servers?
-- Is MESI cache coherence protocol tested on Midterm 2?
-- Example of structural hazard in split instruction/data L1 caches.`,
-    tags: ['Inbox', 'Office Hours', 'Questions'],
-    isPinned: false,
-    folder: 'Study Inbox',
-    createdAt: '2026-10-25T15:00:00Z',
-    updatedAt: '2026-10-25T15:00:00Z',
-  },
-];
-
-const DEFAULT_EXAMS: Exam[] = [
-  {
-    id: 'ex-1',
-    courseId: 'c-math215',
-    title: 'Linear Algebra Midterm Exam',
-    examDate: '2026-10-29',
-    importance: 'urgent',
-    targetGrade: 'A',
-    notes: 'Covers Chapters 1-5. Formula sheet not permitted. Focus heavily on vector spaces and diagonalization proofs.',
-    topics: [
-      { id: 'et-1', name: 'Characteristic Polynomial & Roots', confidence: 4, reviewed: true },
-      { id: 'et-2', name: 'Diagonalization & Basis of Eigenvectors', confidence: 5, reviewed: true },
-      { id: 'et-3', name: 'Gram-Schmidt Orthogonalization', confidence: 3, reviewed: false },
-      { id: 'et-4', name: 'Inner Product Spaces & Projections', confidence: 2, reviewed: false },
-    ],
-  },
-  {
-    id: 'ex-2',
-    courseId: 'c-cs301',
-    title: 'Computer Architecture Midterm 1',
-    examDate: '2026-11-06',
-    importance: 'high',
-    targetGrade: 'A-',
-    notes: 'Calculator allowed. 90 minutes. Review past exams from 2023-2025.',
-    topics: [
-      { id: 'et-5', name: 'Performance Metrics: CPI & Execution Time', confidence: 5, reviewed: true },
-      { id: 'et-6', name: 'MIPS / RISC-V Single-Cycle Datapath', confidence: 4, reviewed: true },
-      { id: 'et-7', name: '5-Stage Pipelining & Data Hazards', confidence: 4, reviewed: true },
-      { id: 'et-8', name: 'Control Hazards & Branch Prediction', confidence: 3, reviewed: false },
-      { id: 'et-9', name: 'Cache Memory Mapping (Direct & Set-Assoc)', confidence: 2, reviewed: false },
-    ],
-  },
-];
-
-const DEFAULT_FLASHCARDS: Flashcard[] = [
-  {
-    id: 'fc-1',
-    courseId: 'c-cs301',
-    examId: 'ex-2',
-    question: 'What is the classic structural hazard in a 5-stage pipeline without Harvard architecture?',
-    answer: 'Simultaneous memory access conflict when the IF stage fetches an instruction while the MEM stage reads or writes data from a unified single-port memory.',
-    intervalDays: 3,
-    repetitions: 2,
-    easeFactor: 2.5,
-    nextReviewDate: TODAY_ISO,
-  },
-  {
-    id: 'fc-2',
-    courseId: 'c-math215',
-    examId: 'ex-1',
-    question: 'What condition guarantees that an n x n real matrix A is diagonalizable?',
-    answer: 'A has n linearly independent eigenvectors, or equivalently the sum of the geometric multiplicities of all eigenvalues equals n.',
-    intervalDays: 1,
-    repetitions: 1,
-    easeFactor: 2.6,
-    nextReviewDate: TODAY_ISO,
-  },
-  {
-    id: 'fc-3',
-    courseId: 'c-psyc240',
-    question: 'What is the Testing Effect (retrieval practice)?',
-    answer: 'The empirical finding that actively retrieving information from memory produces superior long-term retention compared to passively rereading the same material.',
-    intervalDays: 6,
-    repetitions: 3,
-    easeFactor: 2.7,
-    nextReviewDate: '2026-10-30',
-  },
-];
-
-const DEFAULT_PROFILES: FocusProfile[] = [
-  {
-    id: 'fp-deep-work',
-    name: 'Deep Work',
-    durationMinutes: 50,
-    breakMinutes: 10,
-    mode: 'strict',
-    permittedTools: ['IDE / Terminal', 'Course Textbook PDF', 'Calculator'],
-    restrictedDestinations: ['Social Media', 'Video Streaming', 'Messaging'],
-    soundTheme: 'rain',
-  },
-  {
-    id: 'fp-exam-revision',
-    name: 'Exam Revision',
-    durationMinutes: 45,
-    breakMinutes: 10,
-    mode: 'soft',
-    permittedTools: ['Flashcards', 'Practice Exams', 'Formula Sheet'],
-    restrictedDestinations: ['Video Platforms', 'Gaming'],
-    soundTheme: 'library',
-  },
-  {
-    id: 'fp-programming',
-    name: 'Programming',
-    durationMinutes: 45,
-    breakMinutes: 10,
-    mode: 'soft',
-    permittedTools: ['VS Code', 'GitHub', 'Documentation / Stack Overflow'],
-    restrictedDestinations: ['Social Feeds'],
-    soundTheme: 'alpha_wave',
-  },
-  {
-    id: 'fp-reading',
-    name: 'Reading & Synthesis',
-    durationMinutes: 30,
-    breakMinutes: 5,
-    mode: 'soft',
-    permittedTools: ['PDF Reader', 'Note Taker'],
-    restrictedDestinations: ['All notifications'],
-    soundTheme: 'white_noise',
-  },
-];
-
-const DEFAULT_ACHIEVEMENTS: Achievement[] = [
-  {
-    id: 'ach-1',
-    title: 'First Focus Milestone',
-    description: 'Complete your first focused study session',
-    icon: 'Sparkles',
-    category: 'focus',
-    progress: 1,
-    maxProgress: 1,
-    unlockedAt: '2026-10-23T16:40:00Z',
-  },
-  {
-    id: 'ach-2',
-    title: '3-Day Momentum',
-    description: 'Record active study sessions across 3 consecutive days',
-    icon: 'Flame',
-    category: 'consistency',
-    progress: 3,
-    maxProgress: 3,
-    unlockedAt: '2026-10-26T11:45:00Z',
-  },
-  {
-    id: 'ach-3',
-    title: 'Daily Goal Champion',
-    description: 'Reach 100% of your daily study target (120 minutes)',
-    icon: 'Trophy',
-    category: 'focus',
-    progress: 95,
-    maxProgress: 120,
-  },
-  {
-    id: 'ach-4',
-    title: 'Task Finisher',
-    description: 'Complete 5 academic tasks before their due date',
-    icon: 'CheckCircle2',
-    category: 'organization',
-    progress: 3,
-    maxProgress: 5,
-  },
-  {
-    id: 'ach-5',
-    title: 'Exam Strategist',
-    description: 'Review all core topics for an upcoming exam',
-    icon: 'GraduationCap',
-    category: 'mastery',
-    progress: 2,
-    maxProgress: 4,
-  },
-];
-
-const DEFAULT_PREFERENCES: UserPreferences = {
+export const DEFAULT_PREFERENCES: UserPreferences = {
+  userName: 'Keneni',
   theme: 'dark',
   reducedMotion: false,
   dailyGoalMinutes: 120,
-  softFocusExitDelaySec: 5,
+  defaultTimerMinutes: 25,
+  notificationsEnabled: true,
+  breakRemindersEnabled: true,
+  studyReminderTime: '18:00',
+  softFocusExitDelaySec: 3,
   strictPin: '1234',
-  soundVolume: 0.5,
-  activeProfileId: 'fp-deep-work',
-  selectedSemesterId: 'sem-fall-2026',
+  soundVolume: 0.45,
+  activeProfileId: 'prof_25',
+  selectedSemesterId: 'sem_current',
   strictFocusAllowed: false,
 };
 
-type Listener = () => void;
+export const DEFAULT_PROFILES: FocusProfile[] = [
+  {
+    id: 'prof_15',
+    name: 'Quick Warm-Up',
+    durationMinutes: 15,
+    breakMinutes: 5,
+    mode: 'soft',
+    permittedTools: ['Notes'],
+    restrictedDestinations: [],
+    soundTheme: 'none',
+  },
+  {
+    id: 'prof_25',
+    name: 'Deep Work',
+    durationMinutes: 25,
+    breakMinutes: 5,
+    mode: 'soft',
+    permittedTools: ['Notes', 'Flashcards'],
+    restrictedDestinations: [],
+    soundTheme: 'rain',
+  },
+  {
+    id: 'prof_45',
+    name: 'Long Session',
+    durationMinutes: 45,
+    breakMinutes: 10,
+    mode: 'soft',
+    permittedTools: ['Notes', 'Flashcards'],
+    restrictedDestinations: [],
+    soundTheme: 'library',
+  },
+  {
+    id: 'prof_60',
+    name: 'Exam Sprint',
+    durationMinutes: 60,
+    breakMinutes: 10,
+    mode: 'soft',
+    permittedTools: ['Notes', 'Flashcards'],
+    restrictedDestinations: [],
+    soundTheme: 'alpha_wave',
+  },
+];
 
-class StorageService {
-  private listeners: Set<Listener> = new Set();
+export interface FocusStoreState {
+  courses: Course[];
+  semesters: Semester[];
+  sessions: StudySession[];
+  tasks: Task[];
+  notes: Note[];
+  exams: Exam[];
+  flashcards: Flashcard[];
+  profiles: FocusProfile[];
+  preferences: UserPreferences;
+  chatMessages: ChatMessage[];
+}
 
-  constructor() {
-    this.ensureInitialized();
-  }
+/**
+ * Returns the Monday ISO date (YYYY-MM-DD) for the week containing baseIso
+ */
+export function getMondayOfWeekIso(baseIso: string): string {
+  const [y, m, d] = baseIso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
+  const day = dt.getUTCDay(); // 0=Sun..6=Sat
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  return addDaysIso(baseIso, diffToMonday);
+}
 
-  public subscribe(listener: Listener): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
+export function buildFreshSeedData(todayIso: string = getLocalTodayIso()): FocusStoreState {
+  const yesterday = addDaysIso(todayIso, -1);
+  const twoDaysAgo = addDaysIso(todayIso, -2);
+  const threeDaysAgo = addDaysIso(todayIso, -3);
+  const fourDaysAgo = addDaysIso(todayIso, -4);
+  const tomorrow = addDaysIso(todayIso, 1);
+  const in2Days = addDaysIso(todayIso, 2);
+  const in3Days = addDaysIso(todayIso, 3);
+  const in4Days = addDaysIso(todayIso, 4);
+  const in8Days = addDaysIso(todayIso, 8);
+  const in14Days = addDaysIso(todayIso, 14);
 
-  private notify(): void {
-    this.listeners.forEach((fn) => fn());
-  }
+  const mondayIso = getMondayOfWeekIso(todayIso);
+  const weekDays = [0, 1, 2, 3, 4, 5, 6].map((offset) => addDaysIso(mondayIso, offset));
 
-  private ensureInitialized(): void {
-    try {
-      if (!localStorage.getItem(STORAGE_KEYS.INITIALIZED)) {
-        this.saveCourses(DEFAULT_COURSES);
-        this.saveSemesters(DEFAULT_SEMESTERS);
-        this.saveSessions(DEFAULT_SESSIONS);
-        this.saveTasks(DEFAULT_TASKS);
-        this.saveNotes(DEFAULT_NOTES);
-        this.saveExams(DEFAULT_EXAMS);
-        this.saveFlashcards(DEFAULT_FLASHCARDS);
-        this.saveProfiles(DEFAULT_PROFILES);
-        this.saveAchievements(DEFAULT_ACHIEVEMENTS);
-        this.savePreferences(DEFAULT_PREFERENCES);
-        localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
-      }
-    } catch {
-      // In-memory or storage disabled fallback
+  const semesters: Semester[] = [
+    {
+      id: 'sem_current',
+      name: 'Current Term',
+      startDate: addDaysIso(todayIso, -30),
+      endDate: addDaysIso(todayIso, 90),
+      isCurrent: true,
+      archived: false,
+    },
+  ];
+
+  const courses: Course[] = [
+    {
+      id: 'course_math',
+      code: 'MATH 101',
+      name: 'Mathematics',
+      color: '#3B82F6',
+      icon: 'calculator',
+      semesterId: 'sem_current',
+      instructor: 'Dr. Dawit Bekele',
+      credits: 4,
+      grade: 'A-',
+      topics: ['Derivatives', 'Integrals', 'Matrices', 'Series'],
+      studyGoalHours: 6,
+      archived: false,
+      createdAt: fourDaysAgo,
+    },
+    {
+      id: 'course_bio',
+      code: 'BIO 202',
+      name: 'Biology',
+      color: '#FF8A3D',
+      icon: 'leaf',
+      semesterId: 'sem_current',
+      instructor: 'Prof. Selamawit Tadesse',
+      credits: 4,
+      grade: 'A',
+      topics: ['Cell Division', 'Genetics', 'Photosynthesis', 'Enzymes'],
+      studyGoalHours: 5,
+      archived: false,
+      createdAt: fourDaysAgo,
+    },
+    {
+      id: 'course_cs',
+      code: 'CS 104',
+      name: 'Computer Science',
+      color: '#22D3EE',
+      icon: 'code',
+      semesterId: 'sem_current',
+      instructor: 'Mr. Yonatan Girma',
+      credits: 3,
+      grade: 'A',
+      topics: ['Arrays & Lists', 'Recursion', 'Sorting', 'Trees'],
+      studyGoalHours: 6,
+      archived: false,
+      createdAt: fourDaysAgo,
+    },
+    {
+      id: 'course_hist',
+      code: 'HIST 110',
+      name: 'History',
+      color: '#8B5CF6',
+      icon: 'book',
+      semesterId: 'sem_current',
+      instructor: 'Dr. Hanna Mekonnen',
+      credits: 3,
+      grade: 'B+',
+      topics: ['Ancient Trade Routes', 'Modern Ethiopia', 'Primary Sources'],
+      studyGoalHours: 4,
+      archived: false,
+      createdAt: fourDaysAgo,
+    },
+  ];
+
+  // Build completed sessions across earlier days of this week up to today so the Mon-Sun chart looks rich & real
+  const weeklyTemplates: Array<{ minutes: number; courseId: string; title: string; startTime: string }> = [
+    { minutes: 95, courseId: 'course_math', title: 'Calculus Derivatives Set', startTime: '09:00' },
+    { minutes: 65, courseId: 'course_bio', title: 'Cell Division Diagrams', startTime: '14:00' },
+    { minutes: 85, courseId: 'course_cs', title: 'Recursion Practice Lab', startTime: '10:30' },
+    { minutes: 105, courseId: 'course_hist', title: 'Primary Source Reading', startTime: '15:00' },
+    { minutes: 135, courseId: 'course_math', title: 'Integration Practice', startTime: '09:30' },
+    { minutes: 155, courseId: 'course_cs', title: 'Sorting Algorithms Sprint', startTime: '11:00' },
+    { minutes: 80, courseId: 'course_bio', title: 'Weekly Concept Review', startTime: '13:00' },
+  ];
+
+  const sessions: StudySession[] = [];
+
+  weekDays.forEach((dayIso, idx) => {
+    const tpl = weeklyTemplates[idx];
+    if (dayIso < todayIso) {
+      sessions.push({
+        id: `sess_week_${idx}`,
+        courseId: tpl.courseId,
+        title: tpl.title,
+        date: dayIso,
+        startTime: tpl.startTime,
+        plannedDurationMinutes: tpl.minutes,
+        actualDurationSeconds: tpl.minutes * 60,
+        priority: idx >= 4 ? 'high' : 'medium',
+        status: 'completed',
+        sessionGoal: `Complete ${tpl.title.toLowerCase()}`,
+        breakMinutes: 5,
+        completedAt: `${dayIso}T${tpl.startTime}:00`,
+      });
+    } else if (dayIso === todayIso) {
+      // One completed session earlier today so today's stats & streak start active and encouraging
+      sessions.push({
+        id: 'sess_today_done',
+        courseId: 'course_math',
+        title: 'Morning Calculus Deep Work',
+        date: todayIso,
+        startTime: '09:00',
+        plannedDurationMinutes: 75,
+        actualDurationSeconds: 75 * 60,
+        priority: 'high',
+        status: 'completed',
+        sessionGoal: 'Finish derivative practice problems',
+        breakMinutes: 5,
+        completedAt: `${todayIso}T10:15:00`,
+      });
     }
+  });
+
+  // Ensure at least a 3-day streak even if today happens to be Monday
+  if (!sessions.some((s) => s.date === yesterday)) {
+    sessions.push({
+      id: 'sess_streak_yest',
+      courseId: 'course_cs',
+      title: 'Recursion Practice',
+      date: yesterday,
+      startTime: '16:00',
+      plannedDurationMinutes: 60,
+      actualDurationSeconds: 3600,
+      priority: 'high',
+      status: 'completed',
+      sessionGoal: 'Solve 4 recursion exercises',
+      breakMinutes: 10,
+      completedAt: `${yesterday}T17:00:00`,
+    });
+  }
+  if (!sessions.some((s) => s.date === twoDaysAgo)) {
+    sessions.push({
+      id: 'sess_streak_2ago',
+      courseId: 'course_bio',
+      title: 'Cell Cycle Notes',
+      date: twoDaysAgo,
+      startTime: '15:00',
+      plannedDurationMinutes: 45,
+      actualDurationSeconds: 2700,
+      priority: 'medium',
+      status: 'completed',
+      sessionGoal: 'Review mitosis stages',
+      breakMinutes: 5,
+      completedAt: `${twoDaysAgo}T15:45:00`,
+    });
   }
 
-  // --- Courses ---
-  public getCourses(): Course[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.COURSES);
-      return data ? JSON.parse(data) : DEFAULT_COURSES;
-    } catch {
-      return DEFAULT_COURSES;
+  // Upcoming planned study sessions
+  sessions.push(
+    {
+      id: 'sess_today_next',
+      courseId: 'course_bio',
+      title: 'Biology Lab Review',
+      date: todayIso,
+      startTime: '16:00',
+      plannedDurationMinutes: 25,
+      actualDurationSeconds: 0,
+      priority: 'high',
+      status: 'upcoming',
+      sessionGoal: 'Review microscope slides and key terms',
+      breakMinutes: 5,
+    },
+    {
+      id: 'sess_tomorrow_1',
+      courseId: 'course_cs',
+      title: 'Sorting Algorithms Lab',
+      date: tomorrow,
+      startTime: '10:00',
+      plannedDurationMinutes: 45,
+      actualDurationSeconds: 0,
+      priority: 'high',
+      status: 'upcoming',
+      sessionGoal: 'Trace merge sort step by step',
+      breakMinutes: 10,
+    },
+    {
+      id: 'sess_day2_1',
+      courseId: 'course_hist',
+      title: 'History Essay Outline',
+      date: in2Days,
+      startTime: '14:00',
+      plannedDurationMinutes: 45,
+      actualDurationSeconds: 0,
+      priority: 'medium',
+      status: 'upcoming',
+      sessionGoal: 'Select 3 primary source quotes',
+      breakMinutes: 5,
     }
-  }
+  );
 
-  public saveCourses(courses: Course[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.COURSES, JSON.stringify(courses));
-      this.notify();
-    } catch {
-      // Storage error
-    }
-  }
+  // Tasks covering Completed, In Progress, and Pending (todo)
+  const tasks: Task[] = [
+    {
+      id: 'task_done_1',
+      title: 'Review Calculus Chapter 3 Formulas',
+      description: 'Chain rule and product rule summary sheet.',
+      courseId: 'course_math',
+      dueDate: todayIso,
+      priority: 'medium',
+      status: 'completed',
+      estimatedMinutes: 25,
+      actualSeconds: 1500,
+      subtasks: [],
+      tags: ['Review'],
+      createdAt: yesterday,
+      completedAt: `${todayIso}T09:30:00`,
+    },
+    {
+      id: 'task_done_2',
+      title: 'Summarize Mitosis Phases (PMAT)',
+      description: 'Clean bullet notes for biology quiz.',
+      courseId: 'course_bio',
+      dueDate: todayIso,
+      priority: 'medium',
+      status: 'completed',
+      estimatedMinutes: 15,
+      actualSeconds: 900,
+      subtasks: [],
+      tags: ['Notes'],
+      createdAt: yesterday,
+      completedAt: `${todayIso}T10:15:00`,
+    },
+    {
+      id: 'task_done_3',
+      title: 'Upload Sorting Complexity Table',
+      description: 'Compare merge sort and insertion sort.',
+      courseId: 'course_cs',
+      dueDate: todayIso,
+      priority: 'high',
+      status: 'completed',
+      estimatedMinutes: 25,
+      actualSeconds: 1500,
+      subtasks: [],
+      tags: ['Lab'],
+      createdAt: twoDaysAgo,
+      completedAt: `${todayIso}T11:00:00`,
+    },
+    {
+      id: 'task_prog_1',
+      title: 'Solve 5 Derivative Practice Problems',
+      description: 'Chapter 3 exercises 1 through 5.',
+      courseId: 'course_math',
+      dueDate: todayIso,
+      priority: 'high',
+      status: 'in_progress',
+      estimatedMinutes: 25,
+      actualSeconds: 600,
+      subtasks: [],
+      tags: ['Homework'],
+      createdAt: yesterday,
+    },
+    {
+      id: 'task_todo_1',
+      title: 'Label Cell Cycle Diagram for Lab',
+      description: 'Bring sheet to afternoon biology session.',
+      courseId: 'course_bio',
+      dueDate: todayIso,
+      priority: 'medium',
+      status: 'todo',
+      estimatedMinutes: 15,
+      actualSeconds: 0,
+      subtasks: [],
+      tags: ['Lab'],
+      createdAt: todayIso,
+    },
+    {
+      id: 'task_todo_2',
+      title: 'Pick Essay Topic for History Seminar',
+      description: 'Choose one primary source to focus on.',
+      courseId: 'course_hist',
+      dueDate: in3Days,
+      priority: 'low',
+      status: 'todo',
+      estimatedMinutes: 45,
+      actualSeconds: 0,
+      subtasks: [],
+      tags: ['Reading'],
+      createdAt: todayIso,
+    },
+  ];
 
-  public addOrUpdateCourse(course: Course): void {
-    const list = this.getCourses();
-    const idx = list.findIndex((c) => c.id === course.id);
-    if (idx >= 0) {
-      list[idx] = course;
-    } else {
-      list.push(course);
-    }
-    this.saveCourses(list);
-  }
+  const notes: Note[] = [
+    {
+      id: 'note_1',
+      title: 'Chain Rule Quick Steps',
+      content:
+        '1. Spot the outer function and the inner function.\n2. Differentiate the outer function while keeping the inner part untouched.\n3. Multiply by the derivative of the inner function.\n\nExample: d/dx (3x + 1)^4 = 4(3x + 1)^3 * 3 = 12(3x + 1)^3.',
+      courseId: 'course_math',
+      topic: 'Derivatives',
+      tags: ['Formulas'],
+      isPinned: true,
+      createdAt: yesterday,
+      updatedAt: todayIso,
+    },
+    {
+      id: 'note_2',
+      title: 'Stages of Mitosis (PMAT)',
+      content:
+        'Prophase: Chromosomes condense and become visible.\nMetaphase: Chromosomes line up in the middle.\nAnaphase: Sister chromatids pull apart to opposite sides.\nTelophase: Two new nuclei form around the chromosomes.',
+      courseId: 'course_bio',
+      topic: 'Cell Division',
+      tags: ['Exam Prep'],
+      isPinned: true,
+      createdAt: twoDaysAgo,
+      updatedAt: yesterday,
+    },
+    {
+      id: 'note_3',
+      title: 'Merge Sort Key Idea',
+      content:
+        'Divide the array into two halves recursively until each piece has 1 item, then merge sorted halves back together in linear time O(n). Total speed is always O(n log n).',
+      courseId: 'course_cs',
+      topic: 'Sorting',
+      tags: ['Algorithms'],
+      isPinned: false,
+      createdAt: threeDaysAgo,
+      updatedAt: yesterday,
+    },
+  ];
 
-  public deleteCourse(id: string): void {
-    const list = this.getCourses().filter((c) => c.id !== id);
-    this.saveCourses(list);
-  }
+  const exams: Exam[] = [
+    {
+      id: 'exam_2',
+      courseId: 'course_bio',
+      title: 'Biology Lab Quiz',
+      examDate: in4Days,
+      importance: 'high',
+      targetGrade: 'A',
+      notes: 'Short quiz on microscope slides and cell cycle stages.',
+      topics: [
+        { id: 'et_5', name: 'Mitosis Phases (PMAT)', confidence: 4, reviewed: true },
+        { id: 'et_6', name: 'Enzyme Reaction Curves', confidence: 3, reviewed: false },
+      ],
+    },
+    {
+      id: 'exam_1',
+      courseId: 'course_math',
+      title: 'Mathematics Midterm',
+      examDate: in8Days,
+      importance: 'urgent',
+      targetGrade: 'A',
+      notes: 'Covers chapters 1 through 4. Bring a non-graphing calculator.',
+      topics: [
+        { id: 'et_1', name: 'Limits & Continuity', confidence: 4, reviewed: true },
+        { id: 'et_2', name: 'Chain & Product Rules', confidence: 3, reviewed: true },
+        { id: 'et_3', name: 'Related Rates', confidence: 2, reviewed: false },
+        { id: 'et_4', name: 'Basic Integrals', confidence: 2, reviewed: false },
+      ],
+    },
+    {
+      id: 'exam_3',
+      courseId: 'course_cs',
+      title: 'Computer Science Practical',
+      examDate: in14Days,
+      importance: 'medium',
+      targetGrade: 'A',
+      notes: 'Write clean functions and trace loop complexity.',
+      topics: [
+        { id: 'et_7', name: 'Recursion Base Cases', confidence: 4, reviewed: true },
+        { id: 'et_8', name: 'Merge Sort Tracing', confidence: 3, reviewed: false },
+      ],
+    },
+  ];
 
-  // --- Semesters ---
-  public getSemesters(): Semester[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.SEMESTERS);
-      return data ? JSON.parse(data) : DEFAULT_SEMESTERS;
-    } catch {
-      return DEFAULT_SEMESTERS;
-    }
-  }
+  const flashcards: Flashcard[] = [
+    {
+      id: 'fc_1',
+      courseId: 'course_bio',
+      examId: 'exam_2',
+      question: 'What does PMAT stand for in cell division?',
+      answer: 'Prophase, Metaphase, Anaphase, Telophase.',
+      intervalDays: 1,
+      repetitions: 1,
+      easeFactor: 2.5,
+      nextReviewDate: todayIso,
+    },
+    {
+      id: 'fc_2',
+      courseId: 'course_math',
+      examId: 'exam_1',
+      question: 'What is the derivative of sin(x)?',
+      answer: 'cos(x)',
+      intervalDays: 2,
+      repetitions: 1,
+      easeFactor: 2.5,
+      nextReviewDate: todayIso,
+    },
+    {
+      id: 'fc_3',
+      courseId: 'course_cs',
+      examId: 'exam_3',
+      question: 'What is the worst-case speed of Merge Sort?',
+      answer: 'O(n log n) — it always splits the list in half and merges in linear time.',
+      intervalDays: 3,
+      repetitions: 1,
+      easeFactor: 2.5,
+      nextReviewDate: tomorrow,
+    },
+  ];
 
-  public saveSemesters(semesters: Semester[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.SEMESTERS, JSON.stringify(semesters));
-      this.notify();
-    } catch {
-      //
-    }
-  }
+  const chatMessages: ChatMessage[] = [
+    {
+      id: 'chat_welcome',
+      role: 'system',
+      text: 'Welcome to Study Chat. Live AI replies require a connected Gemini API key and active quota, which is not enabled in this offline-first mode. You can still type and save study questions here to revisit later—Focus will never fake an AI answer.',
+      createdAt: `${todayIso}T09:00:00`,
+    },
+  ];
 
-  // --- Study Sessions ---
-  public getSessions(): StudySession[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.SESSIONS);
-      return data ? JSON.parse(data) : DEFAULT_SESSIONS;
-    } catch {
-      return DEFAULT_SESSIONS;
-    }
-  }
+  return {
+    courses,
+    semesters,
+    sessions,
+    tasks,
+    notes,
+    exams,
+    flashcards,
+    profiles: DEFAULT_PROFILES,
+    preferences: DEFAULT_PREFERENCES,
+    chatMessages,
+  };
+}
 
-  public saveSessions(sessions: StudySession[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.SESSIONS, JSON.stringify(sessions));
-      this.notify();
-    } catch {
-      //
-    }
-  }
-
-  public addOrUpdateSession(session: StudySession): void {
-    const list = this.getSessions();
-    const idx = list.findIndex((s) => s.id === session.id);
-    if (idx >= 0) {
-      list[idx] = session;
-    } else {
-      list.push(session);
-    }
-    this.saveSessions(list);
-  }
-
-  public deleteSession(id: string): void {
-    const list = this.getSessions().filter((s) => s.id !== id);
-    this.saveSessions(list);
-  }
-
-  // --- Tasks ---
-  public getTasks(): Task[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.TASKS);
-      return data ? JSON.parse(data) : DEFAULT_TASKS;
-    } catch {
-      return DEFAULT_TASKS;
-    }
-  }
-
-  public saveTasks(tasks: Task[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(tasks));
-      this.notify();
-    } catch {
-      //
-    }
-  }
-
-  public addOrUpdateTask(task: Task): void {
-    const list = this.getTasks();
-    const idx = list.findIndex((t) => t.id === task.id);
-    if (idx >= 0) {
-      list[idx] = task;
-    } else {
-      list.unshift(task);
-    }
-    this.saveTasks(list);
-  }
-
-  public deleteTask(id: string): void {
-    const list = this.getTasks().filter((t) => t.id !== id);
-    this.saveTasks(list);
-  }
-
-  // --- Notes ---
-  public getNotes(): Note[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.NOTES);
-      return data ? JSON.parse(data) : DEFAULT_NOTES;
-    } catch {
-      return DEFAULT_NOTES;
-    }
-  }
-
-  public saveNotes(notes: Note[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.NOTES, JSON.stringify(notes));
-      this.notify();
-    } catch {
-      //
-    }
-  }
-
-  public addOrUpdateNote(note: Note): void {
-    const list = this.getNotes();
-    const idx = list.findIndex((n) => n.id === note.id);
-    if (idx >= 0) {
-      list[idx] = note;
-    } else {
-      list.unshift(note);
-    }
-    this.saveNotes(list);
-  }
-
-  public deleteNote(id: string): void {
-    const list = this.getNotes().filter((n) => n.id !== id);
-    this.saveNotes(list);
-  }
-
-  // --- Exams ---
-  public getExams(): Exam[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.EXAMS);
-      return data ? JSON.parse(data) : DEFAULT_EXAMS;
-    } catch {
-      return DEFAULT_EXAMS;
-    }
-  }
-
-  public saveExams(exams: Exam[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.EXAMS, JSON.stringify(exams));
-      this.notify();
-    } catch {
-      //
-    }
-  }
-
-  public addOrUpdateExam(exam: Exam): void {
-    const list = this.getExams();
-    const idx = list.findIndex((e) => e.id === exam.id);
-    if (idx >= 0) {
-      list[idx] = exam;
-    } else {
-      list.push(exam);
-    }
-    this.saveExams(list);
-  }
-
-  // --- Flashcards ---
-  public getFlashcards(): Flashcard[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.FLASHCARDS);
-      return data ? JSON.parse(data) : DEFAULT_FLASHCARDS;
-    } catch {
-      return DEFAULT_FLASHCARDS;
-    }
-  }
-
-  public saveFlashcards(cards: Flashcard[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.FLASHCARDS, JSON.stringify(cards));
-      this.notify();
-    } catch {
-      //
-    }
-  }
-
-  public addOrUpdateFlashcard(card: Flashcard): void {
-    const list = this.getFlashcards();
-    const idx = list.findIndex((c) => c.id === card.id);
-    if (idx >= 0) {
-      list[idx] = card;
-    } else {
-      list.push(card);
-    }
-    this.saveFlashcards(list);
-  }
-
-  // --- Profiles ---
-  public getProfiles(): FocusProfile[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.PROFILES);
-      return data ? JSON.parse(data) : DEFAULT_PROFILES;
-    } catch {
-      return DEFAULT_PROFILES;
-    }
-  }
-
-  public saveProfiles(profiles: FocusProfile[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PROFILES, JSON.stringify(profiles));
-      this.notify();
-    } catch {
-      //
-    }
-  }
-
-  // --- Achievements ---
-  public getAchievements(): Achievement[] {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.ACHIEVEMENTS);
-      return data ? JSON.parse(data) : DEFAULT_ACHIEVEMENTS;
-    } catch {
-      return DEFAULT_ACHIEVEMENTS;
-    }
-  }
-
-  public saveAchievements(achievements: Achievement[]): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.ACHIEVEMENTS, JSON.stringify(achievements));
-      this.notify();
-    } catch {
-      //
-    }
-  }
-
-  // --- User Preferences ---
-  public getPreferences(): UserPreferences {
-    try {
-      const data = localStorage.getItem(STORAGE_KEYS.PREFERENCES);
-      return data ? { ...DEFAULT_PREFERENCES, ...JSON.parse(data) } : DEFAULT_PREFERENCES;
-    } catch {
-      return DEFAULT_PREFERENCES;
-    }
-  }
-
-  public savePreferences(prefs: UserPreferences): void {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PREFERENCES, JSON.stringify(prefs));
-      this.notify();
-    } catch {
-      //
-    }
-  }
-
-  // --- Backup & Restore ---
-  public exportDataJSON(): string {
-    const backup = {
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      courses: this.getCourses(),
-      semesters: this.getSemesters(),
-      sessions: this.getSessions(),
-      tasks: this.getTasks(),
-      notes: this.getNotes(),
-      exams: this.getExams(),
-      flashcards: this.getFlashcards(),
-      profiles: this.getProfiles(),
-      achievements: this.getAchievements(),
-      preferences: this.getPreferences(),
-    };
-    return JSON.stringify(backup, null, 2);
-  }
-
-  public importDataJSON(jsonStr: string): boolean {
-    try {
-      const data = JSON.parse(jsonStr);
-      if (data.courses) this.saveCourses(data.courses);
-      if (data.semesters) this.saveSemesters(data.semesters);
-      if (data.sessions) this.saveSessions(data.sessions);
-      if (data.tasks) this.saveTasks(data.tasks);
-      if (data.notes) this.saveNotes(data.notes);
-      if (data.exams) this.saveExams(data.exams);
-      if (data.flashcards) this.saveFlashcards(data.flashcards);
-      if (data.profiles) this.saveProfiles(data.profiles);
-      if (data.achievements) this.saveAchievements(data.achievements);
-      if (data.preferences) this.savePreferences(data.preferences);
-      this.notify();
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  public resetToDefaults(): void {
-    localStorage.removeItem(STORAGE_KEYS.INITIALIZED);
-    this.ensureInitialized();
-    this.notify();
+function safeParseJson<T>(raw: string | null): T | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
   }
 }
 
-export const storageService = new StorageService();
+export function loadFromStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (parsed === null || parsed === undefined) return fallback;
+    if (Array.isArray(fallback) && !Array.isArray(parsed)) return fallback;
+    return parsed as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveToStorage<T>(key: string, value: T): boolean {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function alignTaskSubjectLabels(tasks: Task[], courses: Course[]): Task[] {
+  const bioCourse = courses.find((c) => c.id === 'course_bio' || c.name.toLowerCase().includes('bio') || c.code.toLowerCase().includes('bio'));
+  const histCourse = courses.find((c) => c.id === 'course_hist' || c.name.toLowerCase().includes('hist') || c.code.toLowerCase().includes('hist'));
+  const csCourse = courses.find((c) => c.id === 'course_cs' || c.name.toLowerCase().includes('computer') || c.code.toLowerCase().startsWith('cs'));
+  const mathCourse = courses.find((c) => c.id === 'course_math' || c.name.toLowerCase().includes('math') || c.code.toLowerCase().includes('math'));
+
+  return tasks.map((task) => {
+    const text = `${task.title} ${task.description || ''}`.toLowerCase();
+    let correctedCourseId = task.courseId;
+
+    if (bioCourse && (text.includes('cell') || text.includes('mitosis') || text.includes('bio') || text.includes('photosynthesis'))) {
+      correctedCourseId = bioCourse.id;
+    } else if (histCourse && (text.includes('history') || text.includes('essay topic') || text.includes('primary source') || text.includes('seminar'))) {
+      correctedCourseId = histCourse.id;
+    } else if (csCourse && (text.includes('sorting') || text.includes('recursion') || text.includes('algorithm') || text.includes('complexity'))) {
+      correctedCourseId = csCourse.id;
+    } else if (mathCourse && (text.includes('calculus') || text.includes('derivative') || text.includes('integral'))) {
+      correctedCourseId = mathCourse.id;
+    }
+
+    return correctedCourseId !== task.courseId ? { ...task, courseId: correctedCourseId } : task;
+  });
+}
+
+export function loadInitialState(): FocusStoreState {
+  const seed = buildFreshSeedData();
+  const hasV4 = Boolean(localStorage.getItem(STORAGE_KEYS.COURSES));
+
+  if (!hasV4) {
+    // Carry over any custom user-created tasks/notes from v3 if they exist
+    const prevTasks = safeParseJson<Task[]>(localStorage.getItem('focus_v3_tasks'));
+    const prevNotes = safeParseJson<Note[]>(localStorage.getItem('focus_v3_notes'));
+    const todayIso = getLocalTodayIso();
+
+    const mergedTasks = [...seed.tasks];
+    if (Array.isArray(prevTasks)) {
+      const oldSeedIds = new Set(['task_1', 'task_2', 'task_3', 'task_4', 'task_5']);
+      for (const t of prevTasks) {
+        if (t && typeof t.id === 'string' && !oldSeedIds.has(t.id) && typeof t.title === 'string') {
+          mergedTasks.unshift({
+            ...t,
+            courseId: seed.courses.some((c) => c.id === t.courseId) ? t.courseId : seed.courses[0].id,
+            dueDate: t.dueDate && t.dueDate >= todayIso ? t.dueDate : todayIso,
+            estimatedMinutes: [15, 25, 45, 60].includes(t.estimatedMinutes) ? t.estimatedMinutes : 25,
+          });
+        }
+      }
+    }
+
+    const mergedNotes = [...seed.notes];
+    if (Array.isArray(prevNotes)) {
+      const oldSeedNoteIds = new Set(['note_1', 'note_2']);
+      for (const n of prevNotes) {
+        if (n && typeof n.id === 'string' && !oldSeedNoteIds.has(n.id) && typeof n.title === 'string') {
+          mergedNotes.unshift(n);
+        }
+      }
+    }
+
+    const initial: FocusStoreState = {
+      ...seed,
+      tasks: alignTaskSubjectLabels(mergedTasks, seed.courses),
+      notes: mergedNotes,
+    };
+
+    saveAllState(initial);
+    return initial;
+  }
+
+  const loadedCourses = loadFromStorage(STORAGE_KEYS.COURSES, seed.courses);
+  const loadedTasks = loadFromStorage(STORAGE_KEYS.TASKS, seed.tasks);
+
+  return {
+    courses: loadedCourses,
+    semesters: loadFromStorage(STORAGE_KEYS.SEMESTERS, seed.semesters),
+    sessions: loadFromStorage(STORAGE_KEYS.SESSIONS, seed.sessions),
+    tasks: alignTaskSubjectLabels(loadedTasks, loadedCourses),
+    notes: loadFromStorage(STORAGE_KEYS.NOTES, seed.notes),
+    exams: loadFromStorage(STORAGE_KEYS.EXAMS, seed.exams),
+    flashcards: loadFromStorage(STORAGE_KEYS.FLASHCARDS, seed.flashcards),
+    profiles: loadFromStorage(STORAGE_KEYS.PROFILES, seed.profiles),
+    preferences: {
+      ...DEFAULT_PREFERENCES,
+      ...loadFromStorage(STORAGE_KEYS.PREFERENCES, DEFAULT_PREFERENCES),
+    },
+    chatMessages: loadFromStorage(STORAGE_KEYS.CHAT_MESSAGES, seed.chatMessages),
+  };
+}
+
+export function saveAllState(state: FocusStoreState): void {
+  saveToStorage(STORAGE_KEYS.COURSES, state.courses);
+  saveToStorage(STORAGE_KEYS.SEMESTERS, state.semesters);
+  saveToStorage(STORAGE_KEYS.SESSIONS, state.sessions);
+  saveToStorage(STORAGE_KEYS.TASKS, state.tasks);
+  saveToStorage(STORAGE_KEYS.NOTES, state.notes);
+  saveToStorage(STORAGE_KEYS.EXAMS, state.exams);
+  saveToStorage(STORAGE_KEYS.FLASHCARDS, state.flashcards);
+  saveToStorage(STORAGE_KEYS.PROFILES, state.profiles);
+  saveToStorage(STORAGE_KEYS.PREFERENCES, state.preferences);
+  saveToStorage(STORAGE_KEYS.CHAT_MESSAGES, state.chatMessages);
+}
+
+export function exportAllDataAsJson(): string {
+  const state = loadInitialState();
+  return JSON.stringify(
+    {
+      version: STORAGE_VERSION,
+      exportedAt: new Date().toISOString(),
+      data: state,
+    },
+    null,
+    2
+  );
+}
+
+export function importAllDataFromJson(jsonStr: string): { ok: boolean; error?: string; state?: FocusStoreState } {
+  try {
+    const parsed = JSON.parse(jsonStr);
+    const payload = parsed?.data ?? parsed;
+    if (!payload || !Array.isArray(payload.courses) || !Array.isArray(payload.tasks)) {
+      return { ok: false, error: 'That file does not look like a Focus backup.' };
+    }
+    const seed = buildFreshSeedData();
+    const nextState: FocusStoreState = {
+      courses: Array.isArray(payload.courses) ? payload.courses : seed.courses,
+      semesters: Array.isArray(payload.semesters) ? payload.semesters : seed.semesters,
+      sessions: Array.isArray(payload.sessions) ? payload.sessions : seed.sessions,
+      tasks: Array.isArray(payload.tasks) ? payload.tasks : seed.tasks,
+      notes: Array.isArray(payload.notes) ? payload.notes : seed.notes,
+      exams: Array.isArray(payload.exams) ? payload.exams : seed.exams,
+      flashcards: Array.isArray(payload.flashcards) ? payload.flashcards : seed.flashcards,
+      profiles: Array.isArray(payload.profiles) ? payload.profiles : seed.profiles,
+      preferences: { ...DEFAULT_PREFERENCES, ...(payload.preferences || {}) },
+      chatMessages: Array.isArray(payload.chatMessages) ? payload.chatMessages : seed.chatMessages,
+    };
+    saveAllState(nextState);
+    return { ok: true, state: nextState };
+  } catch {
+    return { ok: false, error: 'Could not read that backup file. Please choose a valid .json file.' };
+  }
+}
+
+export function resetAllDataToFreshSeed(): FocusStoreState {
+  const fresh = buildFreshSeedData();
+  saveAllState(fresh);
+  return fresh;
+}

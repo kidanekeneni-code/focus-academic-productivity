@@ -1,71 +1,283 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* =========================================================================
+ * Focus — Dark Navy / Electric Blue / Warm Orange Glass Design System
+ * Closely mirrors the attached reference dashboard, with clean Light mode
+ * ========================================================================= */
+
+:root {
+  --bg-canvas: #050a14;
+  --bg-canvas-2: #07101f;
+  --bg-card: rgba(11, 22, 38, 0.78);
+  --bg-card-solid: #0b1626;
+  --bg-card-hover: rgba(16, 31, 54, 0.88);
+  --bg-subtle: rgba(148, 179, 224, 0.08);
+  --bg-input: rgba(7, 16, 31, 0.85);
+  --border-card: rgba(96, 165, 250, 0.16);
+  --border-strong: rgba(96, 165, 250, 0.34);
+  --border-orange: rgba(255, 138, 61, 0.28);
+  --text-primary: #f8fbff;
+  --text-secondary: #9bb0cf;
+  --text-muted: #697e9e;
+  --accent-blue: #2e7cf6;
+  --accent-blue-light: #3b82f6;
+  --accent-cyan: #22d3ee;
+  --accent-purple: #a855f7;
+  --accent-orange: #ff8a3d;
+  --accent-amber: #f59e0b;
+  --accent-green: #34d399;
+  --shadow-card: 0 18px 42px -18px rgba(2, 6, 16, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-blue-glow: 0 0 24px rgba(46, 124, 246, 0.45);
+  --shadow-orange-glow: 0 0 28px rgba(255, 138, 61, 0.38);
+}
+
+.theme-light {
+  --bg-canvas: #edf3fb;
+  --bg-canvas-2: #e2ecf8;
+  --bg-card: rgba(255, 255, 255, 0.86);
+  --bg-card-solid: #ffffff;
+  --bg-card-hover: rgba(255, 255, 255, 0.96);
+  --bg-subtle: rgba(37, 99, 235, 0.07);
+  --bg-input: #f6f9fe;
+  --border-card: rgba(37, 99, 235, 0.16);
+  --border-strong: rgba(37, 99, 235, 0.35);
+  --border-orange: rgba(234, 88, 12, 0.28);
+  --text-primary: #0b1626;
+  --text-secondary: #435775;
+  --text-muted: #647896;
+  --accent-blue: #2563eb;
+  --accent-blue-light: #3b82f6;
+  --accent-cyan: #0891b2;
+  --accent-purple: #7c3aed;
+  --accent-orange: #ea580c;
+  --accent-amber: #d97706;
+  --accent-green: #059669;
+  --shadow-card: 0 14px 32px -14px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-blue-glow: 0 6px 20px rgba(37, 99, 235, 0.28);
+  --shadow-orange-glow: 0 6px 22px rgba(234, 88, 12, 0.25);
+}
+
 @layer base {
-  :root {
-    --color-timid-blue: #DAE1EE;
-    --color-movie-magic: #B4C0D5;
-    --color-black-is-back: #10161A;
-    --color-periwinkle-blossom: #8E9CB7;
-    --color-dana: #566680;
-
-    /* Theme defaults: Dark mode */
-    --bg-base: #10161A;
-    --bg-card: #18222A;
-    --bg-card-subtle: #1D2A34;
-    --bg-elevated: #23323E;
-    --text-primary: #DAE1EE;
-    --text-secondary: #B4C0D5;
-    --text-muted: #566680;
-    --accent-primary: #8E9CB7;
-    --accent-secondary: #566680;
-    --border-subtle: #253340;
-    --border-strong: #384A5C;
-  }
-
-  .theme-light {
-    --bg-base: #DAE1EE;
-    --bg-card: #EAF0F9;
-    --bg-card-subtle: #DEE6F3;
-    --bg-elevated: #F5F8FC;
-    --text-primary: #10161A;
-    --text-secondary: #566680;
-    --text-muted: #6B7B96;
-    --accent-primary: #566680;
-    --accent-secondary: #8E9CB7;
-    --border-subtle: #BAC7DC;
-    --border-strong: #96A5BD;
-  }
-
+  html,
   body {
-    background-color: var(--bg-base);
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-canvas);
     color: var(--text-primary);
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
-    min-height: 100vh;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
   }
 
-  /* Custom subtle scrollbar */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    letter-spacing: -0.02em;
   }
-  ::-webkit-scrollbar-track {
-    background: transparent;
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease,
+      transform 140ms ease, box-shadow 160ms ease;
   }
-  ::-webkit-scrollbar-thumb {
-    background: var(--border-subtle);
-    border-radius: 9999px;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--color-dana);
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--accent-blue-light);
+    outline-offset: 2px;
   }
 }
 
-/* Reduced motion preference override */
-.reduced-motion *,
-.reduced-motion *::before,
-.reduced-motion *::after {
-  animation-duration: 0.001ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.001ms !important;
+/* Atmospheric dashboard backdrop matching reference picture */
+.focus-backdrop {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(620px circle at 95% 4%, rgba(46, 124, 246, 0.26), transparent 60%),
+    radial-gradient(560px circle at 98% 48%, rgba(255, 126, 48, 0.25), transparent 58%),
+    radial-gradient(520px circle at 12% 88%, rgba(34, 211, 238, 0.08), transparent 55%),
+    linear-gradient(165deg, var(--bg-canvas-2) 0%, var(--bg-canvas) 62%);
+  background-attachment: fixed;
+}
+
+.theme-light .focus-backdrop {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(620px circle at 95% 4%, rgba(59, 130, 246, 0.16), transparent 60%),
+    radial-gradient(540px circle at 96% 48%, rgba(255, 138, 61, 0.14), transparent 58%),
+    linear-gradient(165deg, #f3f7fd 0%, #e7effa 100%);
+}
+
+/* Core frosted dark glass card (20px radius, crisp blue rim, soft glow) */
+.glass-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 20px;
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.glass-card-hover:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+
+/* Warm amber-kissed card for Focus Timer & warm right-side accents */
+.glass-card-warm {
+  background: linear-gradient(
+    145deg,
+    rgba(14, 24, 42, 0.84) 0%,
+    rgba(28, 22, 34, 0.82) 72%,
+    rgba(48, 29, 24, 0.78) 100%
+  );
+  border: 1px solid var(--border-orange);
+  border-radius: 20px;
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.theme-light .glass-card-warm {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(255, 247, 237, 0.92) 100%
+  );
+  border: 1px solid var(--border-orange);
+}
+
+/* Frosted glass tile (Shortcuts, pills, sub-cards) */
+.glass-tile {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-card);
+  border-radius: 14px;
+}
+
+.glass-tile:hover {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: var(--border-strong);
+}
+
+/* Inputs */
+.glass-input {
+  background: var(--bg-input);
+  border: 1px solid var(--border-card);
+  border-radius: 14px;
+  color: var(--text-primary);
+}
+
+.glass-input:focus {
+  border-color: var(--accent-blue-light);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+  outline: none;
+}
+
+/* Primary glowing electric-blue button */
+.btn-blue {
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+  color: #ffffff;
+  border: 1px solid rgba(147, 197, 253, 0.35);
+  border-radius: 14px;
+  font-weight: 700;
+  box-shadow: var(--shadow-blue-glow);
+}
+
+.btn-blue:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.btn-blue:active {
+  transform: translateY(0);
+}
+
+/* Warm orange action button (Start Focus Timer, etc.) */
+.btn-orange {
+  background: linear-gradient(135deg, #ff8a3d 0%, #f59e0b 100%);
+  color: #050a14;
+  border: 1px solid rgba(253, 186, 116, 0.5);
+  border-radius: 14px;
+  font-weight: 700;
+  box-shadow: var(--shadow-orange-glow);
+}
+
+.btn-orange:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+/* Secondary frosted glass button */
+.btn-glass {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  border: 1px solid var(--border-card);
+  border-radius: 14px;
+  font-weight: 600;
+}
+
+.btn-glass:hover {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: var(--border-strong);
+}
+
+/* Subtle danger button */
+.btn-danger {
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.32);
+  border-radius: 14px;
+  font-weight: 600;
+}
+
+.theme-light .btn-danger {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
+.btn-danger:hover {
+  background: rgba(239, 68, 68, 0.24);
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(96, 165, 250, 0.22);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

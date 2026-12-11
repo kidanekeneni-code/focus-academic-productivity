@@ -1,324 +1,424 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  BookOpen,
-  Award,
-  Settings as SettingsIcon,
-  Smartphone,
-  PlayCircle,
-  Plus,
-} from 'lucide-react';
-import { storageService } from './services/storage.ts';
-import {
+  ChatMessage,
   Course,
   Exam,
   Flashcard,
-  FocusProfile,
   MainTab,
+  MoreSection,
   Note,
-  Semester,
   StudySession,
   Task,
+  TaskStatus,
   UserPreferences,
 } from './types/index.ts';
-
-// Views
-import { DashboardView } from './components/dashboard/DashboardView.tsx';
-import { FocusTimerView } from './components/timer/FocusTimerView.tsx';
-import { SchedulerView } from './components/schedule/SchedulerView.tsx';
-import { TasksView } from './components/tasks/TasksView.tsx';
-import { NotesView } from './components/notes/NotesView.tsx';
-import { InsightsView } from './components/insights/InsightsView.tsx';
-
-// Modals
-import { CoursesModal } from './components/courses/CoursesModal.tsx';
-import { ExamsModal } from './components/exams/ExamsModal.tsx';
-import { SettingsModal } from './components/settings/SettingsModal.tsx';
-import { AndroidArchitectureModal } from './components/common/AndroidArchitectureModal.tsx';
+import {
+  exportAllDataAsJson,
+  FocusStoreState,
+  importAllDataFromJson,
+  loadInitialState,
+  resetAllDataToFreshSeed,
+  saveAllState,
+} from './services/storage.ts';
+import { useStudyTimer } from './hooks/useStudyTimer.ts';
 import { Navigation } from './components/common/Navigation.tsx';
+import { OfflineIndicator } from './components/common/PWAComponents.tsx';
+import { TodayView } from './components/today/TodayView.tsx';
+import { StudyTimerView } from './components/study/StudyTimerView.tsx';
+import { TasksView } from './components/tasks/TasksView.tsx';
+import { PlanView } from './components/plan/PlanView.tsx';
+import { MoreView } from './components/more/MoreView.tsx';
 
 export default function App() {
-  const [currentTab, setCurrentTab] = useState<MainTab>('dashboard');
+  const [store, setStore] = useState<FocusStoreState>(() => loadInitialState());
+  const [currentTab, setCurrentTab] = useState<MainTab>('today');
+  const [moreSection, setMoreSection] = useState<MoreSection>('home');
+  const [openAddTaskSignal, setOpenAddTaskSignal] = useState<number>(0);
 
-  // Reactive state synced with local storage repository
-  const [courses, setCourses] = useState<Course[]>(storageService.getCourses());
-  const [semesters, setSemesters] = useState<Semester[]>(storageService.getSemesters());
-  const [sessions, setSessions] = useState<StudySession[]>(storageService.getSessions());
-  const [tasks, setTasks] = useState<Task[]>(storageService.getTasks());
-  const [notes, setNotes] = useState<Note[]>(storageService.getNotes());
-  const [exams, setExams] = useState<Exam[]>(storageService.getExams());
-  const [flashcards, setFlashcards] = useState<Flashcard[]>(storageService.getFlashcards());
-  const [profiles, setProfiles] = useState<FocusProfile[]>(storageService.getProfiles());
-  const [preferences, setPreferences] = useState<UserPreferences>(storageService.getPreferences());
-
-  // Focus Timer Target Session ID
-  const [focusTargetSessionId, setFocusTargetSessionId] = useState<string | null>(null);
-
-  // Modals visibility
-  const [isCoursesOpen, setIsCoursesOpen] = useState(false);
-  const [isExamsOpen, setIsExamsOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isAndroidArchOpen, setIsAndroidArchOpen] = useState(false);
-
-  // Subscribe to storage changes
+  // Persist every change automatically to device localStorage
   useEffect(() => {
-    const unsubscribe = storageService.subscribe(() => {
-      setCourses(storageService.getCourses());
-      setSemesters(storageService.getSemesters());
-      setSessions(storageService.getSessions());
-      setTasks(storageService.getTasks());
-      setNotes(storageService.getNotes());
-      setExams(storageService.getExams());
-      setFlashcards(storageService.getFlashcards());
-      setProfiles(storageService.getProfiles());
-      setPreferences(storageService.getPreferences());
+    saveAllState(store);
+  }, [store]);
+
+  // Apply Dark (default) or Light theme class + theme-color meta tag
+  useEffect(() => {
+    const root = document.documentElement;
+    if (store.preferences.theme === 'light') {
+      root.classList.remove('dark');
+      root.classList.add('theme-light');
+    } else {
+      root.classList.remove('theme-light');
+      root.classList.add('dark');
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute(
+        'content',
+        store.preferences.theme === 'light' ? '#EDF3FB' : '#07101F'
+      );
+    }
+  }, [store.preferences.theme]);
+
+  const handleSaveSession = useCallback((session: StudySession) => {
+    setStore((prev) => {
+      const exists = prev.sessions.some((s) => s.id === session.id);
+      return {
+        ...prev,
+        sessions: exists
+          ? prev.sessions.map((s) => (s.id === session.id ? session : s))
+          : [session, ...prev.sessions],
+      };
     });
-    return () => unsubscribe();
   }, []);
 
-  // Sync theme class to document body
-  useEffect(() => {
-    if (preferences.theme === 'light') {
-      document.documentElement.classList.add('theme-light');
-    } else {
-      document.documentElement.classList.remove('theme-light');
-    }
+  const handleDeleteSession = useCallback((sessionId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      sessions: prev.sessions.filter((s) => s.id !== sessionId),
+    }));
+  }, []);
 
-    if (preferences.reducedMotion) {
-      document.documentElement.classList.add('reduced-motion');
-    } else {
-      document.documentElement.classList.remove('reduced-motion');
-    }
-  }, [preferences.theme, preferences.reducedMotion]);
+  const timer = useStudyTimer({
+    courses: store.courses,
+    defaultMinutes: store.preferences.defaultTimerMinutes,
+    soundVolume: store.preferences.soundVolume,
+    onSaveSession: handleSaveSession,
+  });
 
-  // Handlers for cross-view actions
-  const handleStartSession = (sessionId: string) => {
-    setFocusTargetSessionId(sessionId);
-    setCurrentTab('focus');
-  };
+  // Navigation helpers
+  const handleSelectTab = useCallback((tab: MainTab) => {
+    setCurrentTab(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
-  const handleEditSession = (session: StudySession) => {
-    setCurrentTab('schedule');
-  };
+  const handleOpenMoreSection = useCallback((section: MoreSection) => {
+    setCurrentTab('more');
+    setMoreSection(section);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
-  const handleToggleSessionStatus = (sessionId: string, newStatus: StudySession['status']) => {
-    const s = sessions.find((item) => item.id === sessionId);
-    if (s) {
-      const updated: StudySession = {
-        ...s,
-        status: newStatus,
-        completedAt: newStatus === 'completed' ? new Date().toISOString() : s.completedAt,
+  const handleToggleTheme = useCallback(() => {
+    setStore((prev) => ({
+      ...prev,
+      preferences: {
+        ...prev.preferences,
+        theme: prev.preferences.theme === 'dark' ? 'light' : 'dark',
+      },
+    }));
+  }, []);
+
+  // Tasks CRUD
+  const handleSaveTask = useCallback((task: Task) => {
+    setStore((prev) => {
+      const exists = prev.tasks.some((t) => t.id === task.id);
+      return {
+        ...prev,
+        tasks: exists
+          ? prev.tasks.map((t) => (t.id === task.id ? task : t))
+          : [task, ...prev.tasks],
       };
-      storageService.addOrUpdateSession(updated);
+    });
+  }, []);
+
+  const handleDeleteTask = useCallback((taskId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      tasks: prev.tasks.filter((t) => t.id !== taskId),
+    }));
+  }, []);
+
+  const handleRestoreTask = useCallback((task: Task) => {
+    setStore((prev) => ({
+      ...prev,
+      tasks: prev.tasks.some((t) => t.id === task.id) ? prev.tasks : [task, ...prev.tasks],
+    }));
+  }, []);
+
+  const handleToggleTask = useCallback((taskId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => {
+        if (t.id !== taskId) return t;
+        const nextStatus: TaskStatus = t.status === 'completed' ? 'todo' : 'completed';
+        return {
+          ...t,
+          status: nextStatus,
+          completedAt: nextStatus === 'completed' ? new Date().toISOString() : undefined,
+        };
+      }),
+    }));
+  }, []);
+
+  const handleUpdateTaskStatus = useCallback((taskId: string, status: TaskStatus) => {
+    setStore((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              status,
+              completedAt: status === 'completed' ? new Date().toISOString() : undefined,
+            }
+          : t
+      ),
+    }));
+  }, []);
+
+  const handleQuickAddTask = useCallback(() => {
+    setCurrentTab('tasks');
+    setOpenAddTaskSignal((n) => n + 1);
+  }, []);
+
+  // Start a planned session directly in the Study timer
+  const handleStartPlannedSession = useCallback(
+    (session: StudySession) => {
+      timer.loadPlannedSession(session);
+      setCurrentTab('study');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [timer]
+  );
+
+  // Notes & Flashcards
+  const handleSaveNote = useCallback((note: Note) => {
+    setStore((prev) => {
+      const exists = prev.notes.some((n) => n.id === note.id);
+      return {
+        ...prev,
+        notes: exists
+          ? prev.notes.map((n) => (n.id === note.id ? note : n))
+          : [note, ...prev.notes],
+      };
+    });
+  }, []);
+
+  const handleDeleteNote = useCallback((noteId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      notes: prev.notes.filter((n) => n.id !== noteId),
+    }));
+  }, []);
+
+  const handleSaveFlashcard = useCallback((card: Flashcard) => {
+    setStore((prev) => {
+      const exists = prev.flashcards.some((c) => c.id === card.id);
+      return {
+        ...prev,
+        flashcards: exists
+          ? prev.flashcards.map((c) => (c.id === card.id ? card : c))
+          : [card, ...prev.flashcards],
+      };
+    });
+  }, []);
+
+  const handleDeleteFlashcard = useCallback((cardId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      flashcards: prev.flashcards.filter((c) => c.id !== cardId),
+    }));
+  }, []);
+
+  // Courses
+  const handleSaveCourse = useCallback((course: Course) => {
+    setStore((prev) => {
+      const exists = prev.courses.some((c) => c.id === course.id);
+      return {
+        ...prev,
+        courses: exists
+          ? prev.courses.map((c) => (c.id === course.id ? course : c))
+          : [...prev.courses, course],
+      };
+    });
+  }, []);
+
+  const handleDeleteCourse = useCallback((courseId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      courses: prev.courses.filter((c) => c.id !== courseId),
+    }));
+  }, []);
+
+  // Exams
+  const handleSaveExam = useCallback((exam: Exam) => {
+    setStore((prev) => {
+      const exists = prev.exams.some((e) => e.id === exam.id);
+      return {
+        ...prev,
+        exams: exists
+          ? prev.exams.map((e) => (e.id === exam.id ? exam : e))
+          : [...prev.exams, exam],
+      };
+    });
+  }, []);
+
+  const handleDeleteExam = useCallback((examId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      exams: prev.exams.filter((e) => e.id !== examId),
+    }));
+  }, []);
+
+  // Study Chat (honest local history — never fabricates AI answers)
+  const handleSendChatMessage = useCallback((userText: string) => {
+    const nowIso = new Date().toISOString();
+    const userMsg: ChatMessage = {
+      id: `chat_u_${Date.now()}`,
+      role: 'user',
+      text: userText,
+      createdAt: nowIso,
+    };
+    const noticeMsg: ChatMessage = {
+      id: `chat_s_${Date.now() + 1}`,
+      role: 'system',
+      text: 'Saved your study question locally. Live Gemini AI replies are currently disabled because no server API key / active quota is configured in this offline-first app. Tap "Save question to Notes" above if you want to keep it in your Notes.',
+      createdAt: nowIso,
+    };
+    setStore((prev) => ({
+      ...prev,
+      chatMessages: [...prev.chatMessages, userMsg, noticeMsg],
+    }));
+  }, []);
+
+  const handleClearChat = useCallback(() => {
+    setStore((prev) => ({
+      ...prev,
+      chatMessages: [
+        {
+          id: `chat_reset_${Date.now()}`,
+          role: 'system',
+          text: 'Chat history cleared. Type any study question below to save it on your device.',
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    }));
+  }, []);
+
+  // Preferences & Backup
+  const handleUpdatePreferences = useCallback((patch: Partial<UserPreferences>) => {
+    setStore((prev) => ({
+      ...prev,
+      preferences: { ...prev.preferences, ...patch },
+    }));
+  }, []);
+
+  const handleExportBackup = useCallback(() => {
+    const json = exportAllDataAsJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `focus-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, []);
+
+  const handleImportBackup = useCallback((jsonText: string) => {
+    const res = importAllDataFromJson(jsonText);
+    if (res.ok && res.state) {
+      setStore(res.state);
     }
-  };
+    return { ok: res.ok, error: res.error };
+  }, []);
 
-  const handleSaveSession = (session: StudySession) => {
-    storageService.addOrUpdateSession(session);
-  };
-
-  const handleDeleteSession = (sessionId: string) => {
-    storageService.deleteSession(sessionId);
-  };
-
-  const handleSaveTask = (task: Task) => {
-    storageService.addOrUpdateTask(task);
-  };
-
-  const handleDeleteTask = (taskId: string) => {
-    storageService.deleteTask(taskId);
-  };
-
-  const handleSaveNote = (note: Note) => {
-    storageService.addOrUpdateNote(note);
-  };
-
-  const handleDeleteNote = (noteId: string) => {
-    storageService.deleteNote(noteId);
-  };
-
-  const handleSaveFlashcard = (card: Flashcard) => {
-    storageService.addOrUpdateFlashcard(card);
-  };
-
-  const handleSaveCourse = (course: Course) => {
-    storageService.addOrUpdateCourse(course);
-  };
-
-  const handleDeleteCourse = (courseId: string) => {
-    storageService.deleteCourse(courseId);
-  };
-
-  const handleSaveExam = (exam: Exam) => {
-    storageService.addOrUpdateExam(exam);
-  };
-
-  const handleSavePreferences = (prefs: UserPreferences) => {
-    storageService.savePreferences(prefs);
-  };
-
-  const handleSaveProfiles = (newProfiles: FocusProfile[]) => {
-    storageService.saveProfiles(newProfiles);
-  };
+  const handleResetSampleData = useCallback(() => {
+    const fresh = resetAllDataToFreshSeed();
+    setStore(fresh);
+  }, []);
 
   return (
-    <div className={`min-h-screen flex flex-col md:flex-row bg-[var(--bg-base)] text-[var(--text-primary)] ${preferences.theme === 'light' ? 'theme-light' : ''} ${preferences.reducedMotion ? 'reduced-motion' : ''}`}>
-      {/* Navigation: Desktop Rail and Mobile Bottom Bar */}
+    <div className="min-h-screen focus-backdrop text-[var(--text-primary)] flex flex-col">
+      <OfflineIndicator />
+
       <Navigation
         currentTab={currentTab}
-        onSelectTab={(tab) => setCurrentTab(tab)}
-        onOpenCourses={() => setIsCoursesOpen(true)}
-        onOpenExams={() => setIsExamsOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenAndroidArch={() => setIsAndroidArchOpen(true)}
+        moreSection={moreSection}
+        userName={store.preferences.userName}
+        theme={store.preferences.theme}
+        isTimerRunning={timer.status === 'running'}
+        onSelectTab={handleSelectTab}
+        onOpenMoreSection={handleOpenMoreSection}
+        onToggleTheme={handleToggleTheme}
       />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-h-screen pb-20 md:pb-8 overflow-x-hidden">
-        {/* Mobile Top Bar */}
-        <header className="md:hidden sticky top-0 z-30 bg-[#18222A]/90 backdrop-blur-md border-b border-[#253340] px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#8E9CB7] text-[#10161A] flex items-center justify-center font-black text-xs">
-              F
-            </div>
-            <span className="font-bold text-sm text-[#DAE1EE]">Focus</span>
-            <span className="text-xs text-[#566680] capitalize">• {currentTab}</span>
-          </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="View Android Architecture"
-              onClick={() => setIsAndroidArchOpen(true)}
-              className="p-1.5 rounded-lg text-[#8E9CB7] hover:text-[#DAE1EE]"
-              title="Android Architecture"
-            >
-              <Smartphone className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Open Settings"
-              onClick={() => setIsSettingsOpen(true)}
-              className="p-1.5 rounded-lg text-[#566680] hover:text-[#DAE1EE]"
-              title="Settings"
-            >
-              <SettingsIcon className="w-4 h-4" />
-            </button>
-          </div>
-        </header>
-
-        {/* Tab Destination Renderers */}
-        <main className="flex-1 w-full">
-          {currentTab === 'dashboard' && (
-            <DashboardView
-              sessions={sessions}
-              tasks={tasks}
-              courses={courses}
-              semesters={semesters}
-              dailyGoalMinutes={preferences.dailyGoalMinutes}
-              onNavigateTab={(tab) => setCurrentTab(tab)}
-              onStartSession={handleStartSession}
-              onEditSession={handleEditSession}
-              onToggleStatus={handleToggleSessionStatus}
-              onOpenNewTask={() => setCurrentTab('tasks')}
-              onOpenNewNote={() => setCurrentTab('notes')}
-              onOpenScheduleModal={() => setCurrentTab('schedule')}
-              onOpenCoursesModal={() => setIsCoursesOpen(true)}
-              onOpenExamsModal={() => setIsExamsOpen(true)}
+      <main className="flex-1 lg:pl-[114px] pb-24 lg:pb-8 pt-4 lg:pt-6 px-3.5 sm:px-6">
+        <div className="max-w-[1060px] mx-auto w-full">
+          {currentTab === 'today' && (
+            <TodayView
+              courses={store.courses}
+              sessions={store.sessions}
+              tasks={store.tasks}
+              exams={store.exams}
+              preferences={store.preferences}
+              timer={timer}
+              onNavigateTab={handleSelectTab}
+              onOpenMoreSection={handleOpenMoreSection}
+              onToggleTaskStatus={handleToggleTask}
+              onQuickAddTask={handleQuickAddTask}
             />
           )}
 
-          {currentTab === 'schedule' && (
-            <SchedulerView
-              sessions={sessions}
-              courses={courses}
-              tasks={tasks}
-              onStartSession={handleStartSession}
-              onSaveSession={handleSaveSession}
-              onDeleteSession={handleDeleteSession}
-              onScheduleForTask={(t) => {
-                // Pre-fill session from task
-              }}
+          {currentTab === 'study' && (
+            <StudyTimerView
+              courses={store.courses}
+              sessions={store.sessions}
+              preferences={store.preferences}
+              timer={timer}
             />
           )}
 
           {currentTab === 'tasks' && (
             <TasksView
-              tasks={tasks}
-              courses={courses}
+              tasks={store.tasks}
+              courses={store.courses}
+              openAddSignal={openAddTaskSignal}
               onSaveTask={handleSaveTask}
               onDeleteTask={handleDeleteTask}
+              onToggleTask={handleToggleTask}
+              onUpdateTaskStatus={handleUpdateTaskStatus}
+              onRestoreTask={handleRestoreTask}
             />
           )}
 
-          {currentTab === 'focus' && (
-            <FocusTimerView
-              initialSessionId={focusTargetSessionId}
-              onSessionCompleted={(id) => {
-                // Focus session finished
-              }}
-              reducedMotion={preferences.reducedMotion}
+          {currentTab === 'plan' && (
+            <PlanView
+              sessions={store.sessions}
+              courses={store.courses}
+              onSaveSession={handleSaveSession}
+              onDeleteSession={handleDeleteSession}
+              onStartSession={handleStartPlannedSession}
             />
           )}
 
-          {currentTab === 'notes' && (
-            <NotesView
-              notes={notes}
-              flashcards={flashcards}
-              courses={courses}
+          {currentTab === 'more' && (
+            <MoreView
+              section={moreSection}
+              onSelectSection={setMoreSection}
+              courses={store.courses}
+              sessions={store.sessions}
+              tasks={store.tasks}
+              notes={store.notes}
+              exams={store.exams}
+              flashcards={store.flashcards}
+              preferences={store.preferences}
+              chatMessages={store.chatMessages}
               onSaveNote={handleSaveNote}
               onDeleteNote={handleDeleteNote}
               onSaveFlashcard={handleSaveFlashcard}
+              onDeleteFlashcard={handleDeleteFlashcard}
+              onSaveCourse={handleSaveCourse}
+              onDeleteCourse={handleDeleteCourse}
+              onSaveExam={handleSaveExam}
+              onDeleteExam={handleDeleteExam}
+              onSendChatMessage={handleSendChatMessage}
+              onClearChat={handleClearChat}
+              onUpdatePreferences={handleUpdatePreferences}
+              onExportBackup={handleExportBackup}
+              onImportBackup={handleImportBackup}
+              onResetSampleData={handleResetSampleData}
             />
           )}
-
-          {currentTab === 'insights' && (
-            <InsightsView
-              sessions={sessions}
-              tasks={tasks}
-              courses={courses}
-              exams={exams}
-              dailyGoalMinutes={preferences.dailyGoalMinutes}
-            />
-          )}
-        </main>
-      </div>
-
-      {/* Global Modals */}
-      <CoursesModal
-        isOpen={isCoursesOpen}
-        onClose={() => setIsCoursesOpen(false)}
-        courses={courses}
-        semesters={semesters}
-        onSaveCourse={handleSaveCourse}
-        onDeleteCourse={handleDeleteCourse}
-      />
-
-      <ExamsModal
-        isOpen={isExamsOpen}
-        onClose={() => setIsExamsOpen(false)}
-        exams={exams}
-        courses={courses}
-        onSaveExam={handleSaveExam}
-      />
-
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        preferences={preferences}
-        profiles={profiles}
-        onSavePreferences={handleSavePreferences}
-        onSaveProfiles={handleSaveProfiles}
-      />
-
-      <AndroidArchitectureModal
-        isOpen={isAndroidArchOpen}
-        onClose={() => setIsAndroidArchOpen(false)}
-      />
+        </div>
+      </main>
     </div>
   );
 }

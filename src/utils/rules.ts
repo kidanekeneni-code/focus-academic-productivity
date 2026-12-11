@@ -1,6 +1,6 @@
 /**
- * Pure calculation logic for Focus app
- * Decoupled from UI components for unit testing and reliability
+ * Pure calculation and date helpers for Focus
+ * Decoupled from UI components for unit testing and timezone safety
  */
 
 import { Priority, StudySession, Task } from '../types/index.ts';
@@ -8,6 +8,79 @@ import { Priority, StudySession, Task } from '../types/index.ts';
 export interface TimeInterval {
   startMs: number;
   endMs?: number; // undefined if currently running
+}
+
+/**
+ * Returns local calendar date as YYYY-MM-DD without UTC rollover bugs
+ */
+export function getLocalTodayIso(now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Parses YYYY-MM-DD strictly in UTC midnight so date arithmetic never shifts across timezones
+ */
+function parseIsoDateUtc(isoDate: string): Date {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
+}
+
+function formatUtcDateIso(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Adds (or subtracts) whole days from a YYYY-MM-DD date string safely
+ */
+export function addDaysIso(baseIso: string, deltaDays: number): string {
+  const dt = parseIsoDateUtc(baseIso);
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return formatUtcDateIso(dt);
+}
+
+/**
+ * Returns whole calendar day difference: targetIso - baseIso
+ */
+export function diffDaysIso(baseIso: string, targetIso: string): number {
+  const baseMs = parseIsoDateUtc(baseIso).getTime();
+  const targetMs = parseIsoDateUtc(targetIso).getTime();
+  return Math.round((targetMs - baseMs) / (1000 * 60 * 60 * 24));
+}
+
+/**
+ * Friendly human date label relative to today ("Today", "Tomorrow", "Yesterday", "Fri, Dec 14")
+ */
+export function formatFriendlyDate(isoDate: string, todayIso: string = getLocalTodayIso()): string {
+  if (!isoDate) return 'No date';
+  const diff = diffDaysIso(todayIso, isoDate);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  if (diff === -1) return 'Yesterday';
+  const dt = parseIsoDateUtc(isoDate);
+  return dt.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/**
+ * Friendly 12h time display from HH:MM (24h)
+ */
+export function formatTime12h(time24: string): string {
+  const [rawH, rawM] = time24.split(':').map(Number);
+  const h = Number.isFinite(rawH) ? rawH : 9;
+  const m = Number.isFinite(rawM) ? rawM : 0;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${hour12}:${String(m).padStart(2, '0')} ${suffix}`;
 }
 
 /**
@@ -86,47 +159,43 @@ export function findScheduleConflicts(sessions: StudySession[]): ConflictInfo[] 
 }
 
 /**
- * Intelligent priority calculation for tasks
- * Evaluates deadline proximity, estimated duration, and subtask completion
+ * Priority calculation for tasks based on deadline and effort
  */
 export function calculateSuggestedPriority(
   task: Pick<Task, 'dueDate' | 'estimatedMinutes' | 'subtasks'>,
   todayStr: string
 ): { priority: Priority; reason: string } {
-  const today = new Date(todayStr).getTime();
-  const due = new Date(task.dueDate).getTime();
-  const diffDays = Math.ceil((due - today) / (1000 * 60 * 60 * 24));
+  const diffDays = diffDaysIso(todayStr, task.dueDate);
 
   const totalSubtasks = task.subtasks?.length || 0;
   const completedSubtasks = task.subtasks?.filter((s) => s.completed).length || 0;
   const remainingRatio = totalSubtasks > 0 ? (totalSubtasks - completedSubtasks) / totalSubtasks : 1;
 
   if (diffDays < 0) {
-    return { priority: 'urgent', reason: 'Task is overdue' };
+    return { priority: 'urgent', reason: 'Past due date' };
   }
   if (diffDays <= 1) {
-    return { priority: 'urgent', reason: 'Due within 24 hours' };
+    return { priority: 'urgent', reason: 'Due soon' };
   }
   if (diffDays <= 3 && task.estimatedMinutes >= 60 && remainingRatio > 0.5) {
-    return { priority: 'high', reason: 'Due in <=3 days with over 1h remaining' };
+    return { priority: 'high', reason: 'Big task due in a few days' };
   }
   if (diffDays <= 5) {
-    return { priority: 'medium', reason: 'Due within 5 days' };
+    return { priority: 'medium', reason: 'Due this week' };
   }
-  return { priority: 'low', reason: 'Ample time remaining before deadline' };
+  return { priority: 'low', reason: 'Plenty of time' };
 }
 
 /**
- * SuperMemo SM-2 Spaced Repetition Algorithm
- * quality: 0 (blackout) to 5 (perfect recall)
+ * Spaced review interval update (SM-2)
+ * quality: 0 (forgot) to 5 (easy)
  */
 export function calculateNextSpacedRepetition(
   currentIntervalDays: number,
   currentRepetitions: number,
   currentEaseFactor: number,
-  quality: number // 0-5
+  quality: number
 ): { intervalDays: number; repetitions: number; easeFactor: number } {
-  // Clamp quality between 0 and 5
   const q = Math.max(0, Math.min(5, quality));
 
   let repetitions = currentRepetitions;
@@ -134,7 +203,6 @@ export function calculateNextSpacedRepetition(
   let easeFactor = currentEaseFactor;
 
   if (q >= 3) {
-    // Correct response
     if (repetitions === 0) {
       intervalDays = 1;
     } else if (repetitions === 1) {
@@ -144,15 +212,13 @@ export function calculateNextSpacedRepetition(
     }
     repetitions += 1;
   } else {
-    // Incorrect response, reset repetitions
     repetitions = 0;
     intervalDays = 1;
   }
 
-  // Update ease factor: EF' = EF + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))
   easeFactor = easeFactor + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02));
   if (easeFactor < 1.3) {
-    easeFactor = 1.3; // minimum boundary in SM-2
+    easeFactor = 1.3;
   }
 
   return { intervalDays, repetitions, easeFactor: Number(easeFactor.toFixed(2)) };
@@ -188,7 +254,7 @@ export function calculateDailyStats(
 }
 
 /**
- * Calculates current streak of consecutive days with at least 1 completed session or study activity
+ * Calculates current and longest streak of consecutive days with study activity (timezone-safe)
  */
 export function calculateStreak(sessions: StudySession[], referenceDateStr: string): {
   currentStreak: number;
@@ -205,42 +271,28 @@ export function calculateStreak(sessions: StudySession[], referenceDateStr: stri
     return { currentStreak: 0, longestStreak: 0 };
   }
 
-  // Check current streak stepping back from reference date
   let currentStreak = 0;
-  const ref = new Date(referenceDateStr);
+  let checkIso = referenceDateStr;
 
-  // If today has activity, start from today, else if yesterday has activity start from yesterday
-  const checkDate = new Date(ref);
-  const todayIso = checkDate.toISOString().split('T')[0];
-
-  if (!activeDates.has(todayIso)) {
-    // Check if yesterday was active
-    checkDate.setDate(checkDate.getDate() - 1);
+  if (!activeDates.has(checkIso)) {
+    checkIso = addDaysIso(checkIso, -1);
   }
 
-  while (true) {
-    const iso = checkDate.toISOString().split('T')[0];
-    if (activeDates.has(iso)) {
-      currentStreak++;
-      checkDate.setDate(checkDate.getDate() - 1);
-    } else {
-      break;
-    }
+  while (activeDates.has(checkIso)) {
+    currentStreak++;
+    checkIso = addDaysIso(checkIso, -1);
   }
 
-  // Longest streak
   const sortedDates = Array.from(activeDates).sort();
   let longestStreak = 0;
   let tempStreak = 0;
-  let prevDate: Date | null = null;
+  let prevIso: string | null = null;
 
   for (const dStr of sortedDates) {
-    const curr = new Date(dStr);
-    if (!prevDate) {
+    if (!prevIso) {
       tempStreak = 1;
     } else {
-      const diffMs = curr.getTime() - prevDate.getTime();
-      const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+      const diffDays = diffDaysIso(prevIso, dStr);
       if (diffDays === 1) {
         tempStreak++;
       } else {
@@ -250,7 +302,7 @@ export function calculateStreak(sessions: StudySession[], referenceDateStr: stri
     if (tempStreak > longestStreak) {
       longestStreak = tempStreak;
     }
-    prevDate = curr;
+    prevIso = dStr;
   }
 
   return { currentStreak, longestStreak: Math.max(longestStreak, currentStreak) };

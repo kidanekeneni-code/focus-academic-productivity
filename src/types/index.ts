@@ -1,6 +1,5 @@
 /**
- * Core Domain Models for Focus Student Productivity App
- * Modeled after Android Room entities and ViewModels
+ * Core Domain Models for Focus Student Study App
  */
 
 export type Priority = 'low' | 'medium' | 'high' | 'urgent';
@@ -13,6 +12,8 @@ export interface Course {
   icon: string;
   semesterId: string;
   instructor?: string;
+  credits?: number;
+  grade?: string;
   topics: string[];
   studyGoalHours: number;
   archived: boolean;
@@ -61,7 +62,7 @@ export interface Task {
   title: string;
   description: string;
   courseId: string;
-  dueDate: string; // YYYY-MM-DD or ISO
+  dueDate: string; // YYYY-MM-DD
   priority: Priority;
   status: TaskStatus;
   estimatedMinutes: number;
@@ -113,7 +114,7 @@ export interface Flashcard {
   answer: string;
   intervalDays: number;
   repetitions: number;
-  easeFactor: number; // default 2.5 (SM-2 spaced repetition algorithm)
+  easeFactor: number;
   nextReviewDate: string; // YYYY-MM-DD
   lastReviewedAt?: string;
 }
@@ -129,21 +130,22 @@ export interface FocusProfile {
   soundTheme: 'none' | 'rain' | 'white_noise' | 'library' | 'alpha_wave';
 }
 
-export interface Achievement {
+export interface ChatMessage {
   id: string;
-  title: string;
-  description: string;
-  icon: string;
-  category: 'focus' | 'consistency' | 'organization' | 'mastery';
-  progress: number;
-  maxProgress: number;
-  unlockedAt?: string;
+  role: 'user' | 'system';
+  text: string;
+  createdAt: string;
 }
 
 export interface UserPreferences {
-  theme: 'dark' | 'light';
+  userName: string;
+  theme: 'light' | 'dark';
   reducedMotion: boolean;
   dailyGoalMinutes: number;
+  defaultTimerMinutes: 15 | 25 | 45 | 60;
+  notificationsEnabled: boolean;
+  breakRemindersEnabled: boolean;
+  studyReminderTime: string;
   softFocusExitDelaySec: number;
   strictPin: string;
   soundVolume: number;
@@ -152,4 +154,14 @@ export interface UserPreferences {
   strictFocusAllowed: boolean;
 }
 
-export type MainTab = 'dashboard' | 'schedule' | 'tasks' | 'focus' | 'notes' | 'insights';
+export type MainTab = 'today' | 'study' | 'tasks' | 'plan' | 'more';
+
+export type MoreSection =
+  | 'home'
+  | 'notes'
+  | 'courses'
+  | 'exams'
+  | 'progress'
+  | 'chat'
+  | 'settings'
+  | 'about';

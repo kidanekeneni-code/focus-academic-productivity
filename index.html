@@ -1,18 +1,96 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Focus — Academic Productivity & Study Companion</title>
-    <meta name="description" content="An all-in-one academic productivity system for course organization, adaptive study scheduling, 3D focus timer, and learning analytics." />
-    <meta property="og:title" content="Focus — Academic Productivity & Study Companion" />
-    <meta property="og:description" content="An all-in-one academic productivity system for course organization, adaptive study scheduling, 3D focus timer, and learning analytics." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Focus — Student Study Dashboard</title>
+    <meta
+      name="description"
+      content="Focus helps students plan study sessions, track tasks, run a deep-work timer, organize courses and exams, and save everything on their device."
+    />
+    <meta name="theme-color" content="#07101F" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Focus" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta property="og:title" content="Focus — Student Study Dashboard" />
+    <meta
+      property="og:description"
+      content="Plan study sessions, track tasks, run a deep-work timer, organize courses and exams, and save everything on your device."
+    />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* Instant dark navy first paint — prevents blank white flash before React mounts */
+      html, body {
+        margin: 0;
+        padding: 0;
+        background-color: #050A14;
+        color: #F8FBFF;
+        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      }
+      .boot-shell {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background:
+          radial-gradient(520px circle at 92% 8%, rgba(46, 124, 246, 0.25), transparent 60%),
+          radial-gradient(460px circle at 94% 52%, rgba(255, 138, 61, 0.22), transparent 58%),
+          linear-gradient(165deg, #07101F 0%, #050A14 70%);
+      }
+      .boot-card {
+        width: min(360px, 100%);
+        background: rgba(11, 22, 38, 0.85);
+        border: 1px solid rgba(96, 165, 250, 0.2);
+        border-radius: 20px;
+        padding: 24px;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        box-shadow: 0 18px 42px -18px rgba(0, 0, 0, 0.85);
+      }
+      .boot-icon {
+        width: 52px;
+        height: 52px;
+        border-radius: 14px;
+        background: linear-gradient(135deg, #3B82F6 0%, #2563EB 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        box-shadow: 0 0 24px rgba(46, 124, 246, 0.45);
+      }
+      .boot-bar {
+        height: 10px;
+        border-radius: 999px;
+        background: rgba(59, 130, 246, 0.35);
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-shell" aria-label="Loading Focus">
+        <div class="boot-card">
+          <div class="boot-icon">
+            <img src="/icon.svg" alt="" width="34" height="34" />
+          </div>
+          <div style="flex:1;display:flex;flex-direction:column;gap:10px;">
+            <strong style="font-size:20px;line-height:1.1;color:#F8FBFF;">Focus</strong>
+            <div class="boot-bar" style="width:74%;"></div>
+            <div class="boot-bar" style="width:48%;background:rgba(255,138,61,0.55);"></div>
+          </div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-
