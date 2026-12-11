@@ -1,0 +1,1048 @@
+# PROJECT: FOCUS — PREMIUM STUDENT PRODUCTIVITY AND STUDY COMPANION APP
+
+## 1. Your Role and Objective
+
+Act as a senior Android engineer, product designer, UI/UX specialist, motion designer, data visualization engineer, and software architect.
+
+Build a complete, polished, production-oriented Android application called **Focus** (temporary project name).
+
+The app is an all-in-one academic productivity system that helps students organize their courses, plan study schedules, manage assignments, concentrate during study sessions, take notes, track progress, and understand their learning habits.
+
+This must be a real, functional Android application, not a static mockup, website pretending to be an APK, or a collection of disconnected screens.
+
+Prioritize:
+
+* An exceptionally polished, modern, visually interesting interface.
+* Easy navigation despite having many advanced features.
+* A beautiful animated 3D-inspired study timer.
+* Interactive and informative data visualizations.
+* Reliable study-session tracking.
+* Powerful but transparent distraction-control features.
+* Offline functionality and secure data handling.
+* Smooth performance on ordinary Android phones.
+* A modular architecture that can be extended without rewriting the application.
+
+**Do not remove, silently omit, or replace requested features with decorative placeholders.** If a feature requires additional permissions, native integrations, or later implementation, document that requirement explicitly and provide a working fallback.
+
+---
+
+## 2. Color Palette and Visual Identity
+
+Use the following exact colors from the supplied reference image.
+
+| Color              | Hex     | Purpose                                                             |
+| ------------------ | ------- | ------------------------------------------------------------------- |
+| Timid Blue         | #DAE1EE | Light surfaces, highlights, text on dark surfaces, subtle gradients |
+| Movie Magic        | #B4C0D5 | Secondary surfaces, cards, chart accents, interactive components    |
+| Black Is Back      | #10161A | Primary dark background, navigation, dark cards                     |
+| Periwinkle Blossom | #8E9CB7 | Primary accent, progress indicators, active states                  |
+| Dana               | #566680 | Secondary accent, graph series, inactive elements and depth         |
+
+### Dark theme
+
+Make dark mode the default.
+
+* Main background: #10161A.
+* Elevated cards: slightly lighter charcoal derived from the base background.
+* Primary text: #DAE1EE.
+* Secondary text: #B4C0D5 or an accessible muted neutral.
+* Main accent: #8E9CB7.
+* Secondary accent: #566680.
+* Borders: subtle, low-contrast cool gray.
+* Dividers: thin and understated.
+
+Use the exact palette colors as design tokens. Derived neutral shades may be used for elevation, shadows, and readability, but do not replace the identity palette.
+
+### Light theme
+
+Create a complete light theme rather than simply inverting the dark theme.
+
+* Main background: #DAE1EE or a very light derived neutral.
+* Elevated cards: near-white cool blue.
+* Primary text: #10161A.
+* Secondary text: #566680.
+* Accent: #566680 and #8E9CB7.
+* Active controls: strong contrast against their surfaces.
+
+All text, controls, charts, and status indicators must remain legible in both themes.
+
+### Visual direction
+
+Combine:
+
+* Premium editorial typography.
+* Frosted-glass surfaces used selectively.
+* Subtle 3D depth and layered composition.
+* Large, clear numbers.
+* Soft gradients using the palette.
+* Thin outlines and precise spacing.
+* Rounded cards with consistent corner radii.
+* Fluid but restrained transitions.
+* Minimal visual clutter.
+* Beautiful empty states and loading states.
+
+Avoid excessive glow, constant pulsing, oversaturated colors, giant gradients behind every card, and generic dashboard templates.
+
+The design should feel calm enough for studying and interesting enough that students enjoy opening it.
+
+Use a consistent spacing system, typography scale, icon family, elevation system, and motion system throughout the app.
+
+---
+
+## 3. Technology and Architecture
+
+Build a native Android application.
+
+Preferred stack:
+
+* Kotlin.
+* Jetpack Compose.
+* Material 3, customized to the supplied palette.
+* Coroutines and Flow.
+* Room database for local persistence.
+* DataStore for preferences.
+* WorkManager for appropriate background work and reminders.
+* Navigation Compose.
+* ViewModel-based state management.
+* Repository pattern.
+* Hilt for dependency injection, if compatible with the selected project setup.
+* Vico or another suitable maintained Android chart library, or custom Compose Canvas charts where necessary.
+* Android-supported 3D rendering through a suitable library or a performant custom-rendered 3D-inspired scene.
+
+Use a modular architecture with clear separation between presentation, domain logic, data storage, and platform-specific integrations.
+
+Suggested modules or packages:
+
+* `core/designsystem`
+* `core/database`
+* `core/model`
+* `core/navigation`
+* `core/notifications`
+* `feature/dashboard`
+* `feature/schedule`
+* `feature/courses`
+* `feature/tasks`
+* `feature/focus`
+* `feature/notes`
+* `feature/analytics`
+* `feature/exams`
+* `feature/settings`
+* `feature/distraction`
+
+Choose stable, compatible dependency versions. Verify compatibility with the selected Android Gradle Plugin, Kotlin version, Compose compiler configuration, and installed JDK.
+
+Do not invent dependency versions or assume that a library is compatible without checking.
+
+### Backend and synchronization
+
+The core app must work without an account or internet connection.
+
+Use Room as the source of truth for local academic data. Design repository interfaces so optional Supabase authentication and synchronization can be added without coupling the UI to network services.
+
+If cloud synchronization is implemented, use authenticated access and proper Supabase Row Level Security. Never expose service-role keys or private credentials in the APK.
+
+AI features must be optional. Never embed a secret AI API key in the application. Use a secure backend if remote AI services are added.
+
+### Device compatibility
+
+Design for ordinary Android phones, including devices with modest memory and no dedicated GPU.
+
+Support portrait and landscape where appropriate. Adapt to different screen sizes, system bars, gesture navigation, font scaling, and display cutouts.
+
+Use responsive layouts rather than fixed-width screens.
+
+---
+
+## 4. Navigation and Information Architecture
+
+Create six primary navigation destinations:
+
+1. Home.
+2. Schedule.
+3. Tasks.
+4. Focus.
+5. Notes.
+6. Insights.
+
+Use a compact bottom navigation bar on phones. Use an adaptive navigation rail or sidebar on larger screens.
+
+The Focus destination should be visually distinctive.
+
+Courses, semester workspaces, exam planning, focus profiles, achievements, and settings should remain accessible through contextual entry points and dedicated screens.
+
+Do not put every feature on the home screen.
+
+### Global interface behavior
+
+* Use consistent back navigation.
+* Preserve scroll position when appropriate.
+* Avoid unexpected navigation resets.
+* Use bottom sheets for quick creation and contextual actions.
+* Use clear confirmation dialogs for destructive operations.
+* Provide undo for recoverable actions such as deleting a task.
+* Keep primary actions reachable with one hand on phones.
+* Use accessible labels for icon-only controls.
+* Support system dark/light preference as an optional setting.
+* Include a reduced-motion setting.
+* Provide empty, loading, success, and error states.
+
+---
+
+## 5. Home Dashboard
+
+Design a visually rich but uncluttered home screen.
+
+### Header
+
+Display:
+
+* A friendly greeting.
+* Current date.
+* Profile or settings shortcut.
+* Current semester.
+* Optional notification indicator.
+
+Use a subtle entrance animation on the first load, not on every minor state update.
+
+### Today's progress
+
+Create a prominent daily study-goal component.
+
+Show:
+
+* Actual focus time.
+* Daily target.
+* Percentage completed.
+* Number of completed sessions.
+* Tasks completed.
+* Next scheduled session.
+
+Use an animated circular or arc-shaped progress indicator with a clear numeric label.
+
+Animate from the previous value to the current value when data changes. Do not animate from zero on every screen recomposition.
+
+### Next study session
+
+Show the next scheduled course and topic.
+
+Include:
+
+* Course icon and color.
+* Session title.
+* Start time.
+* Planned duration.
+* Priority.
+* A prominent Start button.
+* A quick edit action.
+
+Starting the session must load the correct course, topic, duration, and focus profile.
+
+### Today's schedule
+
+Show a compact timeline of upcoming sessions.
+
+Use distinct states for:
+
+* Upcoming.
+* In progress.
+* Completed.
+* Skipped.
+* Rescheduled.
+
+Allow the student to view or edit a session without navigating through multiple unnecessary screens.
+
+### Quick actions
+
+Provide convenient actions for:
+
+* Start an unscheduled session.
+* Add a task.
+* Add a note.
+* Create a study session.
+* Review today's insights.
+
+### Dashboard personalization
+
+Allow users to reorder, hide, or restore dashboard widgets.
+
+Remember their preferences.
+
+Do not make configuration necessary before the app becomes useful.
+
+---
+
+## 6. Course and Semester Management
+
+Students must be able to manage multiple courses and semesters.
+
+A course should contain:
+
+* Course name.
+* Optional course code.
+* Semester.
+* Instructor, if desired.
+* Color and icon.
+* Topics or chapters.
+* Exam dates.
+* Assignments.
+* Study goals.
+* Notes.
+* Linked study sessions.
+* Course-specific statistics.
+
+Allow archiving completed semesters without deleting historical records.
+
+Provide course search and filtering.
+
+Use the same course identity consistently across schedules, tasks, notes, timer sessions, and analytics.
+
+Allow students to create, edit, archive, and restore courses.
+
+---
+
+## 7. Advanced Study Scheduler
+
+Implement daily, weekly, and monthly views.
+
+### Session creation
+
+A study session must support:
+
+* Course.
+* Topic.
+* Title.
+* Date.
+* Start and end time or planned duration.
+* Priority.
+* Optional task links.
+* Session goal.
+* Break configuration.
+* Reminder.
+* Focus profile.
+* Optional notes.
+
+### Scheduling interactions
+
+* Drag-and-drop rescheduling where appropriate.
+* A non-drag alternative for accessibility.
+* Recurring sessions.
+* Conflict detection.
+* Flexible durations.
+* Overdue and unfinished session handling.
+* Suggestions for rescheduling.
+* Filtering by course and priority.
+* Quick session creation.
+* Timeline and list views.
+
+Prevent accidental overlaps from being silently introduced.
+
+Allow students to override scheduling suggestions.
+
+### Adaptive scheduling
+
+Use transparent rules to suggest suitable times for unfinished tasks based on:
+
+* Upcoming deadlines.
+* Estimated remaining work.
+* Available calendar space.
+* User-defined preferred study times.
+* Task priority.
+
+Do not silently rewrite the schedule.
+
+---
+
+## 8. Immersive 3D Focus Timer
+
+This is the application's signature visual experience.
+
+It must feel premium, smooth, and memorable without distracting the student.
+
+### Visual design
+
+Create a centered, animated 3D-inspired object, such as a floating glass orb, layered sphere, or translucent geometric form.
+
+Use:
+
+* Cool-blue highlights.
+* Periwinkle lighting.
+* Subtle reflections.
+* Layered translucent geometry.
+* Slow rotation.
+* Depth and parallax where appropriate.
+* Smooth animated progress.
+* Gentle changes in lighting as the session progresses.
+
+The object must be visually attractive on ordinary phones, not just high-end hardware.
+
+Do not require a continuously running heavy 3D scene. Provide a lighter rendering mode and a reduced-motion fallback.
+
+### Timer layout
+
+Display:
+
+* Course and topic.
+* Large remaining-time digits.
+* Current session goal.
+* Progress visualization.
+* Pause/resume.
+* Finish session.
+* Extend session.
+* Add note.
+* Break controls.
+
+Use typography that makes the timer readable at a glance.
+
+The visual object must never obscure the actual time.
+
+### Timer behavior
+
+Implement reliable session states:
+
+* Ready.
+* Running.
+* Paused.
+* On break.
+* Completed.
+* Cancelled.
+
+Persist the session state and timestamps.
+
+Calculate elapsed time from timestamps, not solely by incrementing an in-memory counter.
+
+Correctly recover from:
+
+* App backgrounding.
+* Screen rotation.
+* Activity recreation.
+* Process termination.
+* Device restart where supported.
+* Missed timer callbacks.
+
+Distinguish active focus time from breaks and paused time.
+
+Prevent accidental duplicate sessions.
+
+### Animations
+
+When a session starts:
+
+1. The orb gently scales into focus.
+2. The progress ring animates into its starting position.
+3. The timer digits transition smoothly.
+4. Secondary controls fade into view.
+5. The interface settles into a calm state.
+
+When a session pauses:
+
+* Stop progress animation.
+* Dim or soften the orb.
+* Show a clear paused state.
+* Keep resume available.
+
+When a session completes:
+
+* Animate the progress ring to completion.
+* Trigger a restrained visual celebration.
+* Present the session summary.
+* Offer a break or another session.
+
+Do not use flashing effects or excessive motion.
+
+### Breaks and ambient audio
+
+Support configurable short and long breaks.
+
+Provide optional ambient sounds such as rain, white noise, or library ambience using properly licensed or original audio.
+
+Allow sound to be muted and volume to be controlled.
+
+Audio must stop or pause appropriately when the user ends a session or disables playback.
+
+---
+
+## 9. Focus Lock and Distraction Protection
+
+Implement distraction control as a first-class feature.
+
+Provide two modes:
+
+### Soft Focus
+
+* Warn before leaving the focus experience.
+* Show a short intentional-exit countdown.
+* Offer a quick return to the session.
+* Track interruption events only through supported mechanisms or explicit user input.
+* Never claim to detect app switching if the platform cannot detect it.
+
+### Strict Focus
+
+Implement the strongest practical restrictions supported by the chosen Android architecture.
+
+Investigate Android lock-task and managed-device capabilities where appropriate.
+
+Clearly explain any required setup, permissions, or device-owner provisioning.
+
+Do not falsely promise that an ordinary Android app can prevent every user from leaving it.
+
+Always provide a clearly documented emergency exit and preserve essential access to emergency functions.
+
+### Allowed applications and resources
+
+Let students create reusable focus profiles.
+
+Each profile contains:
+
+* Profile name.
+* Permitted apps where supported.
+* Approved websites or domains where supported.
+* Permitted study tools.
+* Restricted destinations.
+* Session duration.
+* Focus rules.
+* Exit behavior.
+
+Example profiles:
+
+* Programming.
+* Exam Revision.
+* Reading.
+* Deep Work.
+
+Allow approved tools such as AI assistants, documentation, calculators, PDF readers, and educational resources.
+
+Explain the difference between allowing a website and allowing an installed Android application.
+
+Use only supported Android mechanisms. Do not use hidden APIs, deceptive overlays, unauthorized Accessibility Service behavior, or covert monitoring.
+
+### Permissions and privacy
+
+Request permissions only when the user activates the related feature.
+
+Explain why each permission is needed.
+
+Never silently monitor unrelated app usage or upload browsing histories.
+
+Store focus configuration locally by default.
+
+Do not claim strict blocking is active until the required configuration has actually succeeded.
+
+---
+
+## 10. Task Management
+
+Implement a complete academic task manager.
+
+Each task supports:
+
+* Title and description.
+* Course.
+* Due date.
+* Priority.
+* Status.
+* Estimated duration.
+* Actual time spent where available.
+* Subtasks.
+* Tags.
+* Optional attachments.
+* Linked notes.
+* Linked study sessions.
+* Dependencies.
+* Repeating tasks.
+
+Priority levels:
+
+* Low.
+* Medium.
+* High.
+* Urgent.
+
+Provide list, grouped, and calendar views.
+
+Allow sorting by deadline, priority, course, and status.
+
+Display clear overdue states without using alarming visual effects.
+
+### Intelligent priority suggestions
+
+Calculate suggested priority from:
+
+* Deadline proximity.
+* User-defined importance.
+* Remaining workload.
+* Dependencies.
+
+Explain the reason behind a recommendation.
+
+Allow the student to override it.
+
+### Task completion
+
+Provide a satisfying but restrained completion animation.
+
+Update progress indicators and related analytics immediately after a successful save.
+
+Support undo where appropriate.
+
+---
+
+## 11. Notes and Study Knowledge Base
+
+Implement a lightweight but powerful note-taking system.
+
+Support:
+
+* Quick notes.
+* Course notes.
+* Session-linked notes.
+* Revision notes.
+* Markdown or rich-text formatting.
+* Search.
+* Tags.
+* Folders.
+* Pinning.
+* Optional images and document attachments.
+* Linking notes to tasks and topics.
+* Export.
+* Offline editing.
+
+### Quick capture
+
+Make it possible to capture a thought with minimal interaction.
+
+When a note is created during a session, associate it with that session by default, while allowing the student to change the association.
+
+### Study Inbox
+
+Create an inbox for unorganized ideas, questions, tasks, and reminders.
+
+Allow students to sort them into courses, notes, and tasks later.
+
+### Flashcards
+
+Allow students to create question-and-answer cards from revision notes.
+
+A future AI-assisted workflow may suggest cards, but the student must review generated content before accepting it.
+
+Never require AI or an internet connection for basic note-taking.
+
+---
+
+## 12. Interactive Analytics and Graphs
+
+Create a dedicated Insights section with a polished, interactive analytics experience.
+
+Charts must use actual stored study data.
+
+Do not populate production analytics with fabricated statistics.
+
+### A. Daily focus chart
+
+Use an animated bar chart showing focus time across the selected day or week.
+
+Requirements:
+
+* Selectable time ranges.
+* Course filtering.
+* Tap a bar to inspect its value.
+* Clear axis labels.
+* Readable tooltips.
+* Empty state when there is no data.
+* Smooth transitions when the range changes.
+
+### B. Weekly study trend
+
+Use a line or area chart to compare focus time across days or weeks.
+
+Support:
+
+* Current period.
+* Previous period.
+* Optional daily study goal line.
+* Tooltips.
+* Data labels where useful.
+* Accessible text summaries.
+
+Do not distort axes to make ordinary progress look dramatic.
+
+### C. Course distribution
+
+Use a donut chart to show how study time is distributed among courses.
+
+Include:
+
+* Course name.
+* Focus duration.
+* Percentage of total.
+* Course filtering.
+* A readable legend.
+* An accessible alternative to color-only identification.
+
+Allow students to switch to a horizontal bar chart when exact comparisons are more useful.
+
+### D. Study activity heatmap
+
+Create a calendar heatmap representing daily focus time.
+
+Use graduated shades derived from the palette.
+
+Allow a student to tap a date to see:
+
+* Total focus time.
+* Completed sessions.
+* Tasks completed.
+* Relevant study notes.
+
+Include a legend explaining the intensity scale.
+
+### E. Planned versus actual chart
+
+Compare planned duration with actual focus time.
+
+Show:
+
+* Planned time.
+* Actual focus time.
+* Difference.
+* Completion rate.
+
+Do not count breaks or paused periods as focus time.
+
+### F. Task completion chart
+
+Show completed, pending, overdue, and in-progress tasks.
+
+Use a clear bar chart or segmented chart with readable labels.
+
+### G. Study consistency
+
+Display meaningful consistency measures such as:
+
+* Days with recorded study.
+* Weekly goal completion.
+* Sessions completed versus planned.
+* Current and longest study streak.
+
+Avoid treating one missed day as a failure.
+
+### H. Session duration distribution
+
+Show the distribution of session lengths so students can see which durations they tend to complete.
+
+Use a histogram or duration bands.
+
+### I. Exam preparation dashboard
+
+For each upcoming exam, show:
+
+* Days remaining.
+* Topics reviewed.
+* Topics not yet reviewed.
+* Self-rated confidence.
+* Revision sessions completed.
+* Remaining planned work.
+
+Do not label a student academically prepared merely because they spent many hours studying.
+
+### J. Personal insights
+
+Generate rule-based observations from actual data.
+
+Examples:
+
+* You completed 8 of 10 planned sessions this week.
+* Mathematics received less study time than you scheduled.
+* Your average programming session lasted 42 minutes.
+* You have not reviewed a selected topic recently.
+
+Show the relevant date range and enough context for the observation to be understood.
+
+### Chart animation guidelines
+
+* Animate chart entry briefly.
+* Use smooth interpolation when changing datasets.
+* Avoid replaying animations whenever a screen recomposes.
+* Support reduced motion.
+* Keep charts interactive and accessible.
+* Ensure labels remain readable on narrow screens.
+* Never rely on color alone.
+* Respect user-selected date ranges and time zones.
+
+---
+
+## 13. Exam Preparation and Spaced Repetition
+
+Allow students to create exams with:
+
+* Course.
+* Exam date.
+* Topics or chapters.
+* Importance.
+* Self-rated confidence.
+* Revision status.
+* Planned revision sessions.
+
+Provide a preparation timeline.
+
+Distribute revision tasks across the remaining time based on topic difficulty, confidence, deadlines, and available time.
+
+Implement spaced-repetition scheduling for flashcards or revision items.
+
+Start with a documented algorithm and allow the student to reschedule reviews.
+
+Never assume the algorithm knows what the student understands.
+
+---
+
+## 14. Study Coach and AI Assistance
+
+Provide optional study assistance without making the app dependent on remote AI services.
+
+Possible capabilities:
+
+* Break a large task into smaller steps.
+* Explain difficult concepts.
+* Suggest revision questions.
+* Summarize student-provided notes.
+* Suggest a realistic study plan.
+* Help identify scheduling conflicts.
+* Suggest suitable review sessions.
+
+Use a secure backend for any remote AI integration.
+
+Do not expose API keys in the Android client.
+
+Ask permission before transmitting notes or other personal content to an external service.
+
+Show that AI-generated information may be incorrect.
+
+Basic scheduling, timer, notes, and analytics must continue working offline.
+
+---
+
+## 15. Motivation and Achievements
+
+Provide a tasteful achievement system.
+
+Examples:
+
+* First completed study session.
+* Five completed sessions.
+* Weekly goal reached.
+* Assignment completed before its deadline.
+* Consistent revision activity.
+* Semester milestone achieved.
+
+Use small animations, badges, progress rings, and optional milestone celebrations.
+
+Allow users to disable gamification.
+
+Do not reward leaving timers running or encourage unhealthy study duration.
+
+Include reminders to take breaks and avoid language that shames students for missing a goal.
+
+---
+
+## 16. Notifications and Reminders
+
+Support:
+
+* Upcoming study sessions.
+* Assignment deadlines.
+* Exam reminders.
+* Scheduled revision.
+* Break completion.
+* Daily study goals.
+* Optional study streak reminders.
+
+Use notification channels and permission requests appropriate to the Android version.
+
+Let users control notification categories and quiet hours.
+
+Do not spam users.
+
+Make notification actions useful, such as starting a scheduled session or marking a task complete.
+
+Use WorkManager for appropriate scheduled work, but do not assume it guarantees exact-second timer notifications.
+
+---
+
+## 17. Offline-First Data and Synchronization
+
+The application must remain useful without internet access.
+
+Use Room to store:
+
+* Courses.
+* Semesters.
+* Sessions.
+* Tasks.
+* Notes.
+* Exams.
+* Revision records.
+* Focus profiles.
+* Analytics source records.
+* User preferences where appropriate.
+
+Provide database migrations.
+
+Handle synchronization conflicts explicitly if cloud synchronization is added.
+
+Never discard local data silently.
+
+Support export and backup.
+
+Allow users to inspect and delete their stored data.
+
+Provide clear errors when a backup or synchronization operation fails.
+
+---
+
+## 18. Responsive Layout and Performance
+
+Design for:
+
+* Compact phones.
+* Standard Android phones.
+* Large phones.
+* Tablets.
+* Landscape layouts.
+* Different font sizes.
+* Gesture navigation.
+* Display cutouts.
+
+Use adaptive navigation.
+
+On narrow screens, prioritize the current task and allow secondary content to scroll naturally.
+
+On larger screens, use additional space for calendars, side panels, and chart comparisons.
+
+### Performance requirements
+
+* Avoid unnecessary recomposition.
+* Keep animations smooth.
+* Use lazy lists for long collections.
+* Avoid heavy 3D rendering when the timer is not visible.
+* Stop unnecessary animation and audio when appropriate.
+* Use efficient database queries.
+* Avoid blocking the main thread.
+* Handle process recreation.
+* Support reduced motion and lower-performance rendering modes.
+
+Test on a modest Android device rather than judging performance only in a powerful emulator.
+
+---
+
+## 19. Security and Accessibility
+
+Implement:
+
+* Secure local storage practices.
+* Authentication only when needed.
+* Proper cloud access controls if synchronization exists.
+* Input validation.
+* Safe attachment handling.
+* Clear privacy controls.
+* Permission transparency.
+* Accessible touch targets.
+* Screen-reader descriptions.
+* Keyboard support where applicable.
+* Adequate text contrast.
+* Non-color indicators for chart states.
+* Reduced-motion settings.
+
+Do not use Accessibility Services to secretly observe unrelated applications or bypass Android security restrictions.
+
+Do not claim the application can block system-level actions it cannot control.
+
+---
+
+## 20. Testing and Acceptance Criteria
+
+The application is not complete merely because the interface looks convincing.
+
+Verify the following:
+
+### Core functionality
+
+* A student can create and edit courses.
+* A student can create, reorder, and reschedule study sessions.
+* The timer records correct elapsed focus time.
+* Pausing and resuming does not double-count time.
+* The session survives backgrounding and process recreation.
+* Tasks and notes persist after restarting the application.
+* Session summaries use actual stored data.
+* Charts update when study records change.
+* Filters and graph interactions work.
+* Offline features remain usable.
+* Theme and accessibility settings persist.
+
+### Focus Lock
+
+* The app accurately describes its supported restrictions.
+* Permissions are requested transparently.
+* Allowed-resource configuration persists.
+* Unsupported restrictions produce a clear explanation.
+* Emergency exit behavior is tested.
+* The app never falsely reports that blocking is active.
+
+### Visual quality
+
+* The layout adapts to phone and tablet sizes.
+* The main timer remains legible.
+* Charts are readable.
+* Animations do not interfere with navigation.
+* Dark and light themes are complete.
+* Reduced-motion mode works.
+* Empty and error states are designed.
+* Touch targets are appropriately sized.
+
+### Build and delivery
+
+* The project compiles successfully.
+* Unit tests cover timer calculations, scheduling rules, and analytics calculations.
+* Database migrations are tested.
+* Critical navigation and persistence flows are tested.
+* The APK installs and launches on a real or suitable virtual Android device.
+* Any signing, permissions, or deployment requirements are documented.
+
+Provide the complete source code and every required configuration file.
+
+Use exact file paths when explaining setup or changes.
+
+Do not leave core features represented only by placeholder buttons.
+
+Do not claim that an APK has been built, installed, or tested unless the relevant action has actually succeeded.
+
+---
+
+## 21. Required Deliverables
+
+Produce:
+
+1. A complete Android Studio project.
+2. A consistent design system using the supplied palette.
+3. Working navigation and screen implementations.
+4. Functional scheduler, task manager, timer, notes, and analytics.
+5. Local database schema and migrations.
+6. The 3D focus timer and performance fallback.
+7. Focus Lock architecture with documented platform limitations.
+8. Automated tests for critical logic.
+9. Setup instructions.
+10. Build and installation instructions.
+11. A list of implemented features and any remaining limitations.
+12. A debug APK when the environment supports building it successfully.
+
+If the full application exceeds the current implementation budget, build it incrementally in coherent, testable stages. Preserve the complete requirements and clearly identify what is implemented versus pending.
+
+Never sacrifice data integrity, usability, or core functionality merely to make the demo look impressive.
+
+## Final Product Standard
+
+The finished application should feel like a premium, modern academic productivity product: visually distinctive, smooth, responsive, easy to learn, reliable offline, and genuinely useful throughout a student's semester.
+
+The supplied palette must remain recognizable across the entire experience.
+
+The 3D timer should be the visual signature. Scheduling, task management, notes, and analytics should work together as one coherent system.
+
+**Make the interface simple. Keep the capabilities powerful. Build the real application, not just a pretty preview.**

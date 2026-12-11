@@ -1,0 +1,6 @@
+{
+  "name": "Focus — Academic Productivity",
+  "description": "All-in-one academic productivity system with adaptive study scheduling, 3D focus timer, tasks, notes, and learning analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
